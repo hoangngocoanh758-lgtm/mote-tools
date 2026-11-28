@@ -151,6 +151,21 @@ class TestBriefing(ReaderTestBase):
         self.assertEqual(stats["read"], 2)
         self.assertEqual(stats["unseen"], 0)
 
+    def test_mark_seen_counters_reflect_the_command(self):
+        """The counters must describe the state after marking, not before."""
+        self._stub_fetch({"https://f.example/rss": FakeResponse(html=RSS)})
+        outcome = reader.run(self.store, ["https://f.example/rss"])
+        text = reader.format_briefing(outcome, self.store, mark_seen=True, limit=1)
+        self.assertIn("1 unread item(s)", text)
+        self.assertIn("1 read", text)
+        self.assertIn("1 unread", text)
+
+    def test_counters_without_mark_seen_are_unchanged(self):
+        self._stub_fetch({"https://f.example/rss": FakeResponse(html=RSS)})
+        outcome = reader.run(self.store, ["https://f.example/rss"])
+        text = reader.format_briefing(outcome, self.store)
+        self.assertIn("0 read", text)
+
     def test_summary_included_when_requested(self):
         self._stub_fetch({"https://f.example/rss": FakeResponse(html=RSS)})
         outcome = reader.run(self.store, ["https://f.example/rss"])

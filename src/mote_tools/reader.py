@@ -173,14 +173,16 @@ def format_briefing(
             lines.append(f"- {result.url}: {result.error}")
         lines.append("")
 
+    # Mark as read before reporting the counters, so the numbers shown
+    # describe the state after this command rather than before it.
+    if mark_seen and items:
+        store.mark_seen([item.id for item in items])
+
     stats = store.stats()
     lines.append(
         f"({stats['total']} known, {stats['unseen']} unread, "
         f"{stats['seen']} read, {stats['sources']} sources)"
     )
-
-    if mark_seen and items:
-        store.mark_seen([item.id for item in items])
 
     return "\n".join(lines).strip()
 
