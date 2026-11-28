@@ -110,7 +110,34 @@ A compact re-implementation of the "readability" idea:
    unwrapped rather than deleted, so their content survives.
 5. Render as Markdown or plain text.
 
-### Keeping what you read
+### When a page has no readable text
+
+Some pages render their body in JavaScript, and some are blocked outright.
+`mote read` reports that rather than printing an empty body:
+
+```
+$ mote read https://www.reddit.com/r/Python/
+error: no readable text found.
+  The page was fetched, but its body is rendered by JavaScript or is not extractable.
+  title: Reddit
+  url:   https://www.reddit.com/r/Python/
+$ echo $?
+1
+```
+
+The exit code matters: `mote read "$url" && fw remember ...` stops instead of
+writing an empty memory entry. A page that yields nothing is not a
+successful read.
+
+Three fallbacks run before giving up, in order:
+
+1. a JSON endpoint the page's own scripts point at (`/api/4/news/<id>` style),
+   including paths derived from the article id in the URL
+2. JSON-LD `articleBody`
+3. embedded JSON with a `body_html` field, then `og:description` — unless the
+   description is really the site's boilerplate
+
+## Keeping what you read
 
 Reading and remembering are deliberately separate steps.
 
@@ -160,13 +187,14 @@ src/mote_tools/
   htmltext.py   HTML -> readable Markdown/text (readability-style scoring)
   fetch.py      HTTP via urllib, plus RSS/Atom parsing
   recover.py    JSON-LD / embedded-JSON / og:description fallbacks
+  siteapi.py    JSON endpoint discovery for fully client-rendered pages
   store.py      SQLite store of known items; URL and title normalization
   reader.py     multi-source incremental runs and briefing formatting
   notes.py      reading archive, memory drafts, draft import
   cli.py        read / feed / test / subscribe / briefing / sources / history
                save / drafts / import-draft
 scripts/        review-snapshot.sh (fixed commit for outside reviewers)
-tests/          131 unit tests
+tests/          148 unit tests
 ```
 
 ## Tests
