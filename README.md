@@ -203,10 +203,11 @@ tests/          148 unit tests
 python3 -m unittest discover -s tests -v
 ```
 
-131 tests cover parsing of malformed markup, document order, title handling,
+148 tests cover parsing of malformed markup, document order, title handling,
 noise stripping, Markdown rendering, RSS/Atom parsing, feed detection, URL
 and title normalization, date parsing, the persistent store,
-multi-source incremental runs, and the reading archive and draft workflow.
+multi-source incremental runs, the reading archive and draft workflow, and
+the client-rendered page fallbacks.
 
 ## Environment notes
 
