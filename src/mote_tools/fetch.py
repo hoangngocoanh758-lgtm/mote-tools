@@ -73,15 +73,68 @@ def _decompress(raw: bytes, encoding: str) -> bytes:
     return raw
 
 
+def _meta_refresh_target(html_text: str) -> str:
+    """Find a ``<meta http-equiv="refresh">`` target, if any.
+
+    Some sites redirect with a meta tag rather than an HTTP status. The
+    article URL then returns a stub of a few hundred bytes saying
+    "click here to be redirected".
+    """
+    match = re.search(
+        r'<meta[^>]+http-equiv=["\']?refresh["\']?[^>]*content=["\']'
+        r"\s*\d+\s*;\s*url\s*=\s*([^;\"']+)",
+        html_text,
+        re.I,
+    )
+    if match:
+        return html_mod.unescape(match.group(1).strip())
+    match = re.search(
+        r'<meta[^>]+content=["\']\s*\d+\s*;\s*url\s*=\s*([^;\"\']+)'
+        r'["\'][^>]*http-equiv=["\']?refresh',
+        html_text,
+        re.I,
+    )
+    if match:
+        return html_mod.unescape(match.group(1).strip())
+    return ""
+
+
 def fetch(
     url: str,
     timeout: int = DEFAULT_TIMEOUT,
     user_agent: str = DEFAULT_UA,
     max_bytes: int = 8 * 1024 * 1024,
     accept: str = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    follow_meta_refresh: bool = True,
 ) -> Response:
-    """GET a URL and return the decoded body."""
+    """GET a URL and return the decoded body.
+
+    One meta-refresh hop is followed: some sites redirect with a tag
+    instead of an HTTP status, and the response is otherwise a stub.
+    """
     url = normalize_input_url(url)
+    resp = _fetch_once(url, timeout, user_agent, max_bytes, accept)
+
+    if follow_meta_refresh and resp.ok and len(resp.html) < 4096:
+        target = _meta_refresh_target(resp.html)
+        if target:
+            target = normalize_input_url(target)
+            if target != resp.final_url:
+                second = _fetch_once(target, timeout, user_agent, max_bytes, accept)
+                if second.ok:
+                    second.final_url = target
+                    return second
+    return resp
+
+
+def _fetch_once(
+    url: str,
+    timeout: int,
+    user_agent: str,
+    max_bytes: int,
+    accept: str,
+) -> Response:
+    """Perform one HTTP request."""
     req = urllib.request.Request(
         url,
         headers={

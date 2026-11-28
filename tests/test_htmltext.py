@@ -431,6 +431,22 @@ class TestCliBehaviour(unittest.TestCase):
         resp.status = None
         self.assertFalse(resp.ok)
 
+    def test_meta_refresh_target_is_found(self):
+        from mote_tools.fetch import _meta_refresh_target
+
+        html = (
+            '<html><head><meta http-equiv="refresh" content="0; url=https://example.com/real">'
+            "</head><body>Click here</body></html>"
+        )
+        self.assertEqual(
+            _meta_refresh_target(html), "https://example.com/real"
+        )
+
+    def test_no_meta_refresh_gives_empty_string(self):
+        from mote_tools.fetch import _meta_refresh_target
+
+        self.assertEqual(_meta_refresh_target("<html><body>hi</body></html>"), "")
+
 
 class TestFeedDetection(unittest.TestCase):
     def test_xml_content_type_is_feed(self):

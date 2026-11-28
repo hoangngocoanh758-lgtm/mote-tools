@@ -39,7 +39,7 @@ def _cmd_read(args: argparse.Namespace) -> int:
             print(f"# {feed.title or resp.final_url or resp.url}\n")
             if feed.description:
                 print(f"{feed.description}\n")
-            for item in feed.items[: args.limit or 20]:
+            for item in feed.items[: (args.limit or len(feed.items))]:
                 stamp = storemod.format_date(storemod.parse_date(item.published))
                 if stamp:
                     print(f"- **{item.title}** — {stamp}")
@@ -100,7 +100,7 @@ def _cmd_feed(args: argparse.Namespace) -> int:
     if feed.description:
         print(f"\n{feed.description}\n")
     limit = args.limit or len(feed.items)
-    for item in feed.items[:limit]:
+    for item in feed.items[: (args.limit or len(feed.items))]:
         stamp = storemod.format_date(storemod.parse_date(item.published))
         if stamp:
             print(f"- **{item.title}** — {stamp}")
@@ -252,13 +252,15 @@ def build_parser() -> argparse.ArgumentParser:
     read.add_argument("--format", choices=["auto", "markdown", "text"], default="auto")
     read.add_argument("--title", action="store_true", help="print the title")
     read.add_argument("--url-out", action="store_true", help="print the source URL")
-    read.add_argument("--limit", type=int, default=0, help="max feed items when the URL is a feed")
+    read.add_argument(
+        "--limit", type=int, default=20, help="max feed items (0 = all)"
+    )
     read.add_argument("--summary", type=int, default=0, help="show N chars of summary")
     read.set_defaults(func=_cmd_read)
 
     feed = sub.add_parser("feed", help="read an RSS/Atom feed")
     feed.add_argument("url")
-    feed.add_argument("--limit", type=int, default=20)
+    feed.add_argument("--limit", type=int, default=20, help="max items to show (0 = all)")
     feed.add_argument("--summary", type=int, default=0, help="show N chars of summary")
     feed.set_defaults(func=_cmd_feed)
 
@@ -278,7 +280,9 @@ def build_parser() -> argparse.ArgumentParser:
     sources.set_defaults(func=_cmd_sources)
 
     briefing = sub.add_parser("briefing", help="fetch sources and show what is unread")
-    briefing.add_argument("--limit", type=int, default=0, help="max items to display (0 = all)")
+    briefing.add_argument(
+        "--limit", type=int, default=0, help="max items to display (0 = all)"
+    )
     briefing.add_argument(
         "--fetch-limit", type=int, default=50, help="max items to fetch per source"
     )
