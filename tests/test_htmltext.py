@@ -170,6 +170,70 @@ class TestExtraction(unittest.TestCase):
         self.assertNotIn("\n·\n", markdown)
 
 
+class TestUtilityClassNames(unittest.TestCase):
+    """Utility-class frameworks must not lose the whole article.
+
+    Tailwind and friends generate names like "lg:grid-cols-sidebar-content"
+    for the *content wrapper*. Splitting such a name on "-" invents the
+    token "sidebar", which made the tool delete the entire article while
+    reporting success.
+    """
+
+    def test_utility_class_with_noise_word_is_not_chrome(self):
+        doc = htmltext.extract(
+            "<html><body>"
+            "<div class='grid grid-cols-only-content lg:grid-cols-sidebar-content "
+            "2xl:grid-cols-sidebar-content-toc'>"
+            "<p>Real documentation content that is long enough to score well "
+            "and to survive the noise stripping pass.</p>"
+            "</div></body></html>"
+        )
+        self.assertIn("Real documentation content", doc.text())
+        self.assertGreater(len(doc.text()), 40)
+
+    def test_compound_class_with_comment_word_is_not_chrome(self):
+        doc = htmltext.extract(
+            "<html><body>"
+            "<div class='comment-list'>"
+            "<p>Article text that must survive because the class name is a "
+            "compound word rather than the word comment itself.</p>"
+            "</div></body></html>"
+        )
+        self.assertIn("Article text that must survive", doc.text())
+
+    def test_plain_sidebar_class_is_still_chrome(self):
+        doc = htmltext.extract(
+            "<html><body>"
+            "<div class='sidebar'><p>Sidebar blurb that is fairly long indeed.</p></div>"
+            "<div class='post-content'><p>Article text that matters a lot here.</p></div>"
+            "</body></html>"
+        )
+        self.assertIn("Article text", doc.text())
+        self.assertNotIn("Sidebar blurb", doc.text())
+
+    def test_noise_stripping_never_empties_the_article(self):
+        """A heuristic that deletes everything must be rolled back."""
+        doc = htmltext.extract(
+            "<html><body>"
+            "<div class='comment'>"
+            "<p>Text that must not be lost because its wrapper looks like "
+            "chrome but holds the only content on the page.</p>"
+            "</div></body></html>"
+        )
+        self.assertIn("must not be lost", doc.text())
+
+    def test_comment_metadata_is_kept(self):
+        """'comhead' holds the author and date; it is not chrome."""
+        doc = htmltext.extract(
+            "<html><body><table><tr><td>"
+            "<span class='comhead'>someuser on July 15</span>"
+            "<div class='commtext'>The comment body.</div>"
+            "</td></tr></table></body></html>"
+        )
+        self.assertIn("someuser", doc.text())
+        self.assertIn("comment body", doc.text())
+
+
 class TestRendering(unittest.TestCase):
     def test_markdown_links(self):
         doc = htmltext.extract(

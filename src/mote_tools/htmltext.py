@@ -86,10 +86,38 @@ _STRIP_ANYWHERE = {
     "vector-header", "vector-footer",
 }
 
+# Class names that mark chrome. A name only counts when it is a whole
+# class token, never when it is a fragment of a compound name.
+#
+# Splitting "grid-cols-sidebar-content" on "-" yields "sidebar", which
+# made the content wrapper look like chrome and deleted the whole
+# article. Utility-class frameworks generate names like that everywhere,
+# so a noise word inside a compound name proves nothing.
+NOISE_CLASS_NAMES = {
+    "sidebar", "footer", "comment", "comments", "share", "related",
+    "promo", "advert", "banner", "nav", "navigation", "menu",
+    "subscribe", "newsletter", "social", "widget", "toolbar",
+    "pagetop", "yclinks", "votelinks", "hnname",
+    "reply", "onstory", "navs", "ind", "spacer", "morelink",
+}
+# "comhead" holds the author and timestamp of a comment. That is
+# metadata a reader wants, so it is deliberately not treated as chrome.
+
+# Ids that mark chrome.
+NOISE_ID_NAMES = {
+    "sidebar", "footer", "comments", "comment-list", "comments-list",
+    "comment-tree", "site-header", "site-footer", "breadcrumb",
+}
+
 
 def _class_tokens(node: Node) -> List[str]:
-    """Split a class attribute into lowercase tokens."""
-    return [t for t in re.split(r"[^A-Za-z0-9]+", node.attr("class")) if t]
+    """Split a class attribute into individual class names.
+
+    Split on whitespace only. A CSS class name may contain hyphens and
+    colons (``lg:grid-cols-sidebar-content`` is one name), and splitting
+    on those characters invents tokens that no author ever wrote.
+    """
+    return [t for t in node.attr("class").split() if t]
 
 
 def _has_class(node: Node, names) -> bool:
@@ -185,6 +213,15 @@ class Node:
 
     def attr(self, name: str) -> str:
         return self.attrs.get(name, "") or ""
+
+    def clone(self) -> "Node":
+        """Deep copy of this subtree, detached from its parent."""
+        copy = Node(self.tag, dict(self.attrs))
+        for child in self.children:
+            clone = child.clone()
+            clone.parent = copy
+            copy.children.append(clone)
+        return copy
 
     def __repr__(self) -> str:  # pragma: no cover - debugging aid
         return f"<Node {self.tag} children={len(self.children)}>"
@@ -421,24 +458,31 @@ def _gather(candidate: Node) -> Node:
 
 
 def _is_noise(node: Node) -> bool:
-    """True when a node's class/id marks it as chrome rather than content."""
-    haystack = " ".join(
-        [node.attr("class"), node.attr("id"), node.attr("role")]
-    ).lower()
-    if not haystack:
-        return False
-    if _has_class(node, _STRIP_ANYWHERE):
+    """True when a node's class/id marks it as chrome rather than content.
+
+    A noise word must be a **whole** class token to count. Matching it
+    inside a compound name deleted entire articles: Tailwind's
+    "grid-cols-sidebar-content" is a content wrapper, and splitting it
+    on "-" produced the token "sidebar".
+    """
+    classes = {t.lower() for t in _class_tokens(node)}
+    if classes & NOISE_CLASS_NAMES:
         return True
-    # Match whole class tokens, so `commtext` is not read as `comment`.
-    tokens = set(re.split(r"[^a-z0-9]+", haystack))
-    noise_tokens = {
-        "sidebar", "footer", "comment", "comments", "share", "related",
-        "promo", "advert", "banner", "nav", "navigation", "menu",
-        "subscribe", "newsletter", "social", "widget", "toolbar",
-    }
-    if tokens & noise_tokens:
+
+    node_id = node.attr("id").strip().lower()
+    if node_id:
+        if node_id in NOISE_ID_NAMES:
+            return True
+        # A compound id like "comment-tree" still counts, but "sidebar" in
+        # "page-sidebar-content" does not.
+        if node_id in {"comment-tree", "comments-tree"}:
+            return True
+
+    role = node.attr("role").lower()
+    if role in {"navigation", "banner", "complementary", "contentinfo", "search"}:
         return True
-    return bool(re.search(r"(^|[-_])(comments?-list|comment-?tree)", haystack))
+
+    return _has_class(node, _STRIP_ANYWHERE)
 
 
 def extract(html_text: str, url: str = "") -> Document:
@@ -473,7 +517,7 @@ def extract(html_text: str, url: str = "") -> Document:
     doc = Document(title, chosen, url)
     if not doc.title:
         doc.title = url
-    _strip_noise(doc.node)
+    _strip_noise_safely(doc)
     _drop_leading_title(doc)
     return doc
 
@@ -535,6 +579,25 @@ def _strip_noise(node: Node) -> None:
     for child in to_unwrap:
         if child.parent is not None:
             _unwrap(child)
+
+
+def _strip_noise_safely(doc: Document) -> None:
+    """Strip noise, but never let it empty the article.
+
+    Stripping is heuristic and heuristics misfire. If stripping would
+    leave nothing behind, keep the content instead: an article with some
+    chrome in it is far more useful than an empty page, and an empty page
+    is indistinguishable from a successful extraction of nothing.
+    """
+    chosen = doc.node
+    before = len(chosen.text_content())
+    if before == 0:
+        return
+    backup = chosen.clone()
+    _strip_noise(chosen)
+    if len(chosen.text_content()) == 0 and before > 0:
+        # Stripping destroyed everything. Restore the original tree.
+        doc.node = backup
 
 
 def _drop_leading_title(doc: Document) -> None:
