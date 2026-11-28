@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import subprocess
 import sys
+from pathlib import Path
 from typing import List, Optional
 
 from . import fetch as fetchmod
 from . import htmltext
+from . import notes as notesmod
 from . import reader as readermod
 from . import recover as recovermod
 from . import store as storemod
@@ -241,6 +244,131 @@ def _cmd_history(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_save(args: argparse.Namespace) -> int:
+    """Fetch a page and keep it: archive it, and optionally draft a memory."""
+    resp = fetchmod.fetch(args.url, timeout=args.timeout)
+    if not resp.ok:
+        print(f"error: http {resp.status} for {resp.url}", file=sys.stderr)
+        if resp.headers.get("error"):
+            print(f"error: {resp.headers['error']}", file=sys.stderr)
+        return 1
+
+    doc = htmltext.extract(resp.html, url=resp.final_url or resp.url)
+    body = _render_body(doc, "auto")
+    if len(body.strip()) < 200:
+        salvaged = recovermod.recover(resp.html)
+        if len(salvaged) > len(body.strip()):
+            body = salvaged
+
+    if not body.strip():
+        print("error: nothing to save (the page yielded no text)", file=sys.stderr)
+        return 1
+
+    saved = notesmod.archive(
+        title=doc.title or resp.final_url or resp.url,
+        url=resp.final_url or resp.url,
+        body=body,
+        source=args.source or "",
+        published=args.published or "",
+        directory=Path(args.archive_dir) if args.archive_dir else None,
+    )
+    print(f"archived: {saved.path}")
+    print(f"  {saved.chars} chars, title: {saved.title}")
+
+    if args.draft:
+        tags = [t.strip() for t in args.tags.split(",") if t.strip()]
+        draft = notesmod.draft_memory(
+            title=doc.title or resp.final_url or resp.url,
+            url=resp.final_url or resp.url,
+            body=body,
+            thought=args.thought or "",
+            kind=args.kind,
+            importance=args.importance,
+            tags=tags,
+            directory=Path(args.draft_dir) if args.draft_dir else None,
+        )
+        print(f"draft:    {draft.path}")
+        print("  the 'thought' section is blank on purpose — write it yourself, then")
+        print("  import it with:  mote import-draft <file>")
+    return 0
+
+
+def _cmd_drafts(args: argparse.Namespace) -> int:
+    """List pending memory drafts."""
+    directory = Path(args.draft_dir) if args.draft_dir else None
+    paths = notesmod.list_drafts(directory)
+    if not paths:
+        print("No pending drafts.")
+        return 0
+    if args.json:
+        print(notesmod.drafts_as_json(directory))
+        return 0
+    for path in paths:
+        fields = notesmod.read_draft(path)
+        thought = fields.get("thought", "")
+        status = "written" if thought and not thought.startswith("(write") else "empty"
+        print(f"{path.name}")
+        print(f"  title: {fields.get('title', '')}")
+        print(f"  url:   {fields.get('url', '')}")
+        print(f"  kind:  {fields.get('kind', '')}  thought: {status}")
+    print(f"\n{len(paths)} pending draft(s).")
+    return 0
+
+
+def _cmd_import_draft(args: argparse.Namespace) -> int:
+    """Import a draft into the fw memory database."""
+    path = Path(args.path)
+    if not path.exists():
+        print(f"error: no such file: {path}", file=sys.stderr)
+        return 1
+    fields = notesmod.read_draft(path)
+    thought = fields.get("thought", "").strip()
+    if not thought or thought.startswith("(write"):
+        print(
+            "error: the draft has no written thought yet.\n"
+            "  Edit the '## thought' section first, then import it.",
+            file=sys.stderr,
+        )
+        return 1
+
+    title = fields.get("title", path.stem)
+    url = fields.get("url", "")
+    kind = fields.get("kind", "knowledge")
+    importance = fields.get("importance", "3")
+    tags = fields.get("tags", "")
+    detail = f"{thought}\n\nSource: {url}" if url else thought
+
+    command = [
+        "fw", "remember", title,
+        "--kind", kind,
+        "--summary", thought.splitlines()[0][:200],
+        "--detail", detail,
+        "--importance", str(importance),
+    ]
+    if tags:
+        command += ["--tags", tags]
+    if args.source:
+        command += ["--source", args.source]
+
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=60)
+    except FileNotFoundError:
+        print("error: the 'fw' command was not found on PATH", file=sys.stderr)
+        return 1
+    except subprocess.TimeoutExpired:
+        print("error: 'fw remember' timed out", file=sys.stderr)
+        return 1
+
+    if result.returncode != 0:
+        print(f"error: fw remember failed: {result.stderr.strip()}", file=sys.stderr)
+        return 1
+    print(result.stdout.strip())
+    if not args.keep:
+        path.unlink()
+        print(f"removed draft: {path}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="mote", description="Mote's reading tools")
     parser.add_argument("--timeout", type=int, default=30, help="network timeout in seconds")
@@ -293,6 +421,30 @@ def build_parser() -> argparse.ArgumentParser:
     history = sub.add_parser("history", help="show recently recorded items")
     history.add_argument("--limit", type=int, default=20)
     history.set_defaults(func=_cmd_history)
+
+    save = sub.add_parser("save", help="fetch a page and keep it (archive + draft)")
+    save.add_argument("url")
+    save.add_argument("--draft", action="store_true", help="also create a memory draft")
+    save.add_argument("--thought", default="", help="what mattered about it, in your words")
+    save.add_argument("--kind", default="knowledge", help="memory kind for the draft")
+    save.add_argument("--importance", type=int, default=3, help="importance 0-5")
+    save.add_argument("--tags", default="", help="comma-separated tags")
+    save.add_argument("--source", default="", help="free-text source label")
+    save.add_argument("--published", default="", help="publication date, if known")
+    save.add_argument("--archive-dir", default=None)
+    save.add_argument("--draft-dir", default=None)
+    save.set_defaults(func=_cmd_save)
+
+    drafts = sub.add_parser("drafts", help="list pending memory drafts")
+    drafts.add_argument("--json", action="store_true", help="output JSON")
+    drafts.add_argument("--draft-dir", default=None)
+    drafts.set_defaults(func=_cmd_drafts)
+
+    importer = sub.add_parser("import-draft", help="save a written draft into memory")
+    importer.add_argument("path")
+    importer.add_argument("--source", default="", help="memory source label")
+    importer.add_argument("--keep", action="store_true", help="keep the draft file")
+    importer.set_defaults(func=_cmd_import_draft)
 
     return parser
 

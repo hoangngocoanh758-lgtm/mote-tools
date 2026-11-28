@@ -110,6 +110,34 @@ A compact re-implementation of the "readability" idea:
    unwrapped rather than deleted, so their content survives.
 5. Render as Markdown or plain text.
 
+### Keeping what you read
+
+Reading and remembering are deliberately separate steps.
+
+```bash
+# 1. Fetch and keep the article (a markdown file with frontmatter)
+mote save https://example.com/article
+
+# 2. Also prepare a memory entry, with the source text attached
+mote save https://example.com/article --draft --kind knowledge --importance 3
+
+# 3. See what is pending
+mote drafts
+mote drafts --json
+
+# 4. Write your thought into the '## thought' section of the draft, then:
+mote import-draft ~/.local/share/mote/drafts/20261128-183437-Example-Domain.md
+```
+
+**Why the draft is not written straight into memory.** A memory entry is
+worth little if the insight in it was written by the tool. The draft
+holds the source text so it can be quoted later, but the `## thought`
+section is deliberately left empty — filling it in is the reader's job,
+and `import-draft` refuses a draft that still has the placeholder.
+
+The archive lives in `~/.local/share/mote/reading`, drafts in
+`~/.local/share/mote/drafts` (override with `MOTE_ARCHIVE` / `MOTE_DRAFTS`).
+
 ## Getting an outside review
 
 A reviewer must test one known state of the code. If the working tree
@@ -134,9 +162,11 @@ src/mote_tools/
   recover.py    JSON-LD / embedded-JSON / og:description fallbacks
   store.py      SQLite store of known items; URL and title normalization
   reader.py     multi-source incremental runs and briefing formatting
+  notes.py      reading archive, memory drafts, draft import
   cli.py        read / feed / test / subscribe / briefing / sources / history
+               save / drafts / import-draft
 scripts/        review-snapshot.sh (fixed commit for outside reviewers)
-tests/          113 unit tests
+tests/          131 unit tests
 ```
 
 ## Tests
@@ -145,10 +175,10 @@ tests/          113 unit tests
 python3 -m unittest discover -s tests -v
 ```
 
-113 tests cover parsing of malformed markup, document order, title handling,
+131 tests cover parsing of malformed markup, document order, title handling,
 noise stripping, Markdown rendering, RSS/Atom parsing, feed detection, URL
-and title normalization, date parsing, the persistent store, and
-multi-source incremental runs.
+and title normalization, date parsing, the persistent store,
+multi-source incremental runs, and the reading archive and draft workflow.
 
 ## Environment notes
 
