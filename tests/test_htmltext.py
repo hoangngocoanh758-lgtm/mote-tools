@@ -199,6 +199,26 @@ class TestFeed(unittest.TestCase):
         feed = fetchmod.parse_feed("not xml at all <<<")
         self.assertEqual(feed.items, [])
 
+    def test_html_in_description_is_stripped(self):
+        xml = """<?xml version="1.0"?>
+        <rss version="2.0"><channel><title>F</title>
+        <item><title>T</title><link>https://e.com/1</link>
+        <description>&lt;p&gt;Hello &lt;strong&gt;world&lt;/strong&gt; text&lt;/p&gt;</description>
+        </item></channel></rss>"""
+        feed = fetchmod.parse_feed(xml)
+        summary = feed.items[0].summary
+        self.assertIn("Hello world text", summary)
+        self.assertNotIn("<p>", summary)
+        self.assertNotIn("&lt;", summary)
+
+    def test_plain_description_unchanged(self):
+        xml = """<?xml version="1.0"?>
+        <rss version="2.0"><channel><title>F</title>
+        <item><title>T</title><link>https://e.com/1</link>
+        <description>Just plain text</description></item></channel></rss>"""
+        feed = fetchmod.parse_feed(xml)
+        self.assertEqual(feed.items[0].summary, "Just plain text")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

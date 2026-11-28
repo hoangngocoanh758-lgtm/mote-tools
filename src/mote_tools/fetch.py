@@ -10,6 +10,7 @@ Notes on this machine:
 from __future__ import annotations
 
 import gzip
+import html
 import io
 import re
 import socket
@@ -131,6 +132,27 @@ def _text_of(elem) -> str:
     return "".join(elem.itertext()).strip() if elem is not None else ""
 
 
+def _plain(summary: str) -> str:
+    """Turn an HTML fragment in a feed description into plain text.
+
+    Feeds routinely put markup in ``<description>``: Atom's ``<content>`` is
+    often type="html", and many RSS feeds wrap a link in a paragraph.
+    """
+    if not summary:
+        return ""
+    if "<" not in summary:
+        return " ".join(summary.split())
+    from . import htmltext
+
+    doc = htmltext.extract(f"<html><body><div>{summary}</div></body></html>")
+    text = doc.text().strip()
+    if text:
+        return " ".join(text.split())
+    # Fall back to stripping tags by hand if extraction found nothing.
+    stripped = re.sub(r"<[^>]+>", " ", summary)
+    return " ".join(html.unescape(stripped).split())
+
+
 def _find_local(parent, name: str):
     """Find a child by local name, ignoring XML namespaces."""
     if parent is None:
@@ -182,7 +204,7 @@ def parse_feed(xml_text: str) -> Feed:
                 FeedItem(
                     title=_text_of(_find_local(item, "title")),
                     link=link,
-                    summary=_text_of(_find_local(item, "description")),
+                    summary=_plain(_text_of(_find_local(item, "description"))),
                     published=_text_of(_find_local(item, "pubDate")),
                     author=_text_of(_find_local(item, "author")) or _text_of(creator),
                 )
@@ -205,7 +227,9 @@ def parse_feed(xml_text: str) -> Feed:
         author = ""
         if author_el is not None:
             author = _text_of(_find_local(author_el, "name"))
-        summary = _text_of(_find_local(entry, "summary")) or _text_of(_find_local(entry, "content"))
+        summary = _plain(
+            _text_of(_find_local(entry, "summary")) or _text_of(_find_local(entry, "content"))
+        )
         feed.items.append(
             FeedItem(
                 title=_text_of(_find_local(entry, "title")),
