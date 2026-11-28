@@ -605,7 +605,7 @@ def _drop_leading_title(doc: Document) -> None:
     title = (doc.title or "").strip().lower()
     if not title:
         return
-    for node in doc.node.walk():
+    for node in list(doc.node.walk()):
         if node.tag not in _HEADING:
             continue
         text = _collapse(node.text_content()).lower()
@@ -613,8 +613,11 @@ def _drop_leading_title(doc: Document) -> None:
             continue
         if text == title or text.rstrip(":") == title.rstrip(":"):
             _detach(node)
-        # Only strip the first heading that names the document.
-        return
+            return
+        # A different heading: keep looking. The first heading is not
+        # always the one that repeats the title.
+        if len(text) > 3:
+            return
 
 
 # ---------------------------------------------------------------------------

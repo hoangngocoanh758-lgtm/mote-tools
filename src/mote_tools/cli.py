@@ -48,12 +48,16 @@ def _cmd_read(args: argparse.Namespace) -> int:
                 if item.link:
                     print(f"  {item.link}")
                 if args.summary and item.summary:
-                    print(f"  > {item.summary[: args.summary]}")
+                    snippet = " ".join(
+                        storemod.clean_summary(item.summary).split()
+                    )[: args.summary]
+                    if snippet:
+                        print(f"  > {snippet}")
                 print()
             return 0
 
     doc = htmltext.extract(resp.html, url=resp.final_url or resp.url)
-    body = doc.markdown() if len(doc.text()) > 400 else doc.text()
+    body = _render_body(doc, args.format)
 
     # JS-rendered pages leave little prose in the HTML; look harder.
     if len(body.strip()) < 200:
@@ -69,6 +73,18 @@ def _cmd_read(args: argparse.Namespace) -> int:
         print(f"Source: {resp.final_url or resp.url}\n")
     print(body)
     return 0
+
+
+def _render_body(doc, fmt: str) -> str:
+    """Render a document according to the requested format.
+
+    ``auto`` uses Markdown for prose pages and plain text otherwise.
+    """
+    if fmt == "text":
+        return doc.text()
+    if fmt == "markdown":
+        return doc.markdown()
+    return doc.markdown() if len(doc.text()) > 400 else doc.text()
 
 
 def _cmd_feed(args: argparse.Namespace) -> int:
@@ -101,19 +117,39 @@ def _cmd_feed(args: argparse.Namespace) -> int:
 
 
 def _cmd_test(args: argparse.Namespace) -> int:
-    """Fetch a URL and report what the extractor made of it."""
+    """Report what the extractor made of a URL.
+
+    This runs the same pipeline as ``read`` — including the recovery
+    fallbacks — so it diagnoses the thing the reader actually gets. A
+    diagnostic that runs a different pipeline is worse than none.
+    """
     resp = fetchmod.fetch(args.url, timeout=args.timeout)
     if not resp.ok:
         print(f"error: http {resp.status}", file=sys.stderr)
+        if resp.headers.get("error"):
+            print(f"error: {resp.headers['error']}", file=sys.stderr)
         return 1
+
     doc = htmltext.extract(resp.html, url=resp.final_url or resp.url)
+    body = _render_body(doc, "auto")
+    recovered = False
+    if len(body.strip()) < 200:
+        salvaged = recovermod.recover(resp.html)
+        if len(salvaged) > len(body.strip()):
+            body = salvaged
+            recovered = True
+            if not doc.title:
+                doc.title = recovermod.extract_jsonld(resp.html)["headline"]
+
     print(f"url:    {resp.final_url or resp.url}")
     print(f"status: {resp.status}")
     print(f"title:  {doc.title}")
-    print(f"chars:  {len(doc.text())}")
-    print(f"links:  {len(doc.markdown().split('](')) - 1}")
+    print(f"chars:  {len(body)}")
+    print(f"links:  {len(body.split('](')) - 1}")
+    if recovered:
+        print("note:   body recovered from JSON-LD or embedded JSON")
     print("\n--- markdown (first 1200) ---")
-    print(doc.markdown()[:1200])
+    print(body[:1200])
     return 0
 
 

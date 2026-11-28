@@ -27,6 +27,28 @@ DEFAULT_UA = (
 DEFAULT_TIMEOUT = 30
 
 
+class FetchError(Exception):
+    """Raised for a URL that cannot be fetched at all."""
+
+
+def normalize_input_url(url: str) -> str:
+    """Make a user-typed URL fetchable.
+
+    People type "example.com" as often as "https://example.com". A URL
+    with no scheme has no meaning to urllib, and a raw traceback is a
+    poor way to learn that.
+    """
+    text = (url or "").strip()
+    if not text:
+        raise FetchError("empty URL")
+    if text.startswith(("http://", "https://")):
+        return text
+    if "://" in text:
+        # Some other scheme (file, ftp, ...). Let urllib decide.
+        return text
+    return "https://" + text
+
+
 @dataclass
 class Response:
     url: str
@@ -38,7 +60,7 @@ class Response:
 
     @property
     def ok(self) -> bool:
-        return 200 <= self.status < 300
+        return isinstance(self.status, int) and 200 <= self.status < 300
 
 
 def _decompress(raw: bytes, encoding: str) -> bytes:
@@ -59,6 +81,7 @@ def fetch(
     accept: str = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
 ) -> Response:
     """GET a URL and return the decoded body."""
+    url = normalize_input_url(url)
     req = urllib.request.Request(
         url,
         headers={
@@ -95,7 +118,7 @@ def fetch(
             resp.html = body.decode("utf-8", errors="replace")
         except Exception:
             resp.html = ""
-    except (urllib.error.URLError, socket.timeout, OSError) as exc:
+    except (urllib.error.URLError, socket.timeout, OSError, ValueError) as exc:
         resp.status = 0
         resp.html = ""
         resp.headers["error"] = str(exc)
@@ -291,4 +314,12 @@ def parse_feed(xml_text: str) -> Feed:
     return feed
 
 
-__all__ = ["Feed", "FeedItem", "Response", "fetch", "parse_feed"]
+__all__ = [
+    "Feed",
+    "FeedItem",
+    "FetchError",
+    "Response",
+    "fetch",
+    "normalize_input_url",
+    "parse_feed",
+]

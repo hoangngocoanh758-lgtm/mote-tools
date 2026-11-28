@@ -378,6 +378,60 @@ class TestCleanSummary(unittest.TestCase):
         self.assertEqual(storemod.clean_summary(""), "")
 
 
+class TestCliBehaviour(unittest.TestCase):
+    def test_format_flag_is_not_a_noop(self):
+        """--format was documented but never used."""
+        from mote_tools.cli import _render_body
+
+        class FakeDoc:
+            def text(self):
+                return "Plain text body. " * 40
+
+            def markdown(self):
+                return "**Plain** text body. " * 40
+
+        doc = FakeDoc()
+        self.assertNotEqual(_render_body(doc, "markdown"), _render_body(doc, "text"))
+        self.assertIn("**Plain**", _render_body(doc, "markdown"))
+        self.assertNotIn("**Plain**", _render_body(doc, "text"))
+
+    def test_auto_prefers_markdown_for_long_pages(self):
+        from mote_tools.cli import _render_body
+
+        class FakeDoc:
+            def text(self):
+                return "body " * 200
+
+            def markdown(self):
+                return "**body** " * 200
+
+        self.assertEqual(_render_body(FakeDoc(), "auto"), FakeDoc().markdown())
+
+    def test_scheme_is_added_to_bare_hostnames(self):
+        from mote_tools.fetch import normalize_input_url
+
+        self.assertEqual(normalize_input_url("example.com"), "https://example.com")
+        self.assertEqual(
+            normalize_input_url("http://example.com"), "http://example.com"
+        )
+        self.assertEqual(
+            normalize_input_url("https://example.com/x"), "https://example.com/x"
+        )
+
+    def test_empty_url_raises_cleanly(self):
+        from mote_tools.fetch import FetchError, normalize_input_url
+
+        with self.assertRaises(FetchError):
+            normalize_input_url("  ")
+
+    def test_response_ok_handles_missing_status(self):
+        from mote_tools.fetch import Response
+
+        resp = Response(url="x")
+        resp.status = None
+        self.assertFalse(resp.ok)
+
+
 class TestFeedDetection(unittest.TestCase):
     def test_xml_content_type_is_feed(self):
         from mote_tools.cli import _looks_like_feed
