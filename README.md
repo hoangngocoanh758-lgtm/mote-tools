@@ -96,6 +96,21 @@ A compact re-implementation of the "readability" idea:
    unwrapped rather than deleted, so their content survives.
 5. Render as Markdown or plain text.
 
+## Getting an outside review
+
+A reviewer must test one known state of the code. If the working tree
+changes while they are testing, their findings describe a moving target:
+the same command behaving differently twice looks like flakiness when it
+is really "the code changed between runs".
+
+```bash
+./scripts/review-snapshot.sh /tmp/mote-review
+```
+
+This exports the committed tree with `git archive`, so the snapshot cannot
+change while the reviewer works, and writes a `.review-snapshot` marker
+recording the revision. Findings can then be traced to an exact commit.
+
 ## Layout
 
 ```
@@ -106,7 +121,8 @@ src/mote_tools/
   store.py      SQLite store of known items; URL and title normalization
   reader.py     multi-source incremental runs and briefing formatting
   cli.py        read / feed / test / subscribe / briefing / sources / history
-tests/          79 unit tests
+scripts/        review-snapshot.sh (fixed commit for outside reviewers)
+tests/          89 unit tests
 ```
 
 ## Tests
@@ -115,7 +131,7 @@ tests/          79 unit tests
 python3 -m unittest discover -s tests -v
 ```
 
-79 tests cover parsing of malformed markup, document order, title handling,
+89 tests cover parsing of malformed markup, document order, title handling,
 noise stripping, Markdown rendering, RSS/Atom parsing, feed detection, URL
 and title normalization, date parsing, the persistent store, and
 multi-source incremental runs.
