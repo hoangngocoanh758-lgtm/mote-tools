@@ -85,9 +85,11 @@ def _cmd_feed(args: argparse.Namespace) -> int:
         print(f"\n{feed.description}\n")
     limit = args.limit or len(feed.items)
     for item in feed.items[:limit]:
-        print(f"- **{item.title}**")
-        if item.published:
-            print(f"  {item.published}")
+        stamp = storemod.format_date(storemod.parse_date(item.published))
+        if stamp:
+            print(f"- **{item.title}** — {stamp}")
+        else:
+            print(f"- **{item.title}**")
         if item.link:
             print(f"  {item.link}")
         if args.summary and item.summary:

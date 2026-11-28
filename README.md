@@ -39,20 +39,34 @@ mote test https://example.com/
 
 ### Incremental reading
 
-Subscribe once, then ask for only what is new:
+Subscribe once, then ask for only what you have not read yet:
 
 ```bash
+# 1. Follow a few feeds (each is fetched once to confirm it works)
 mote subscribe https://simonwillison.net/atom/everything/ https://hnrss.org/frontpage
-mote briefing                      # only items not seen before
-mote briefing --summary 200        # include summaries
-mote briefing --mark-seen          # mark what was shown as read
-mote sources                       # what I follow
-mote history --limit 20            # recently recorded items
+
+# 2. See what is unread
+mote briefing                    # everything not yet read
+mote briefing --limit 5          # show at most 5
+mote briefing --summary 200      # include 200 chars of summary
+mote briefing --mark-seen        # mark what was shown as read
+
+# 3. Manage your list
+mote sources                     # what you follow
+mote history --limit 20          # recently recorded items
 mote unsubscribe https://hnrss.org/frontpage
 ```
 
 The database lives at `~/.local/share/mote/reader.db` (override with
 `MOTE_DB` or `--db`). It is plain SQLite, so it can be inspected directly.
+
+Two limits, two different jobs:
+
+- `--limit` caps how many items are **displayed**
+- `--fetch-limit` caps how many items are **fetched per source**
+
+`--mark-seen` marks exactly the items that were shown, and the counters at
+the end of the output describe the state *after* the command ran.
 
 ## How item identity works
 
@@ -122,7 +136,7 @@ src/mote_tools/
   reader.py     multi-source incremental runs and briefing formatting
   cli.py        read / feed / test / subscribe / briefing / sources / history
 scripts/        review-snapshot.sh (fixed commit for outside reviewers)
-tests/          89 unit tests
+tests/          94 unit tests
 ```
 
 ## Tests
@@ -131,7 +145,7 @@ tests/          89 unit tests
 python3 -m unittest discover -s tests -v
 ```
 
-89 tests cover parsing of malformed markup, document order, title handling,
+94 tests cover parsing of malformed markup, document order, title handling,
 noise stripping, Markdown rendering, RSS/Atom parsing, feed detection, URL
 and title normalization, date parsing, the persistent store, and
 multi-source incremental runs.
