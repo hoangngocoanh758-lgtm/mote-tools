@@ -91,8 +91,9 @@ def _cmd_feed(args: argparse.Namespace) -> int:
         if item.link:
             print(f"  {item.link}")
         if args.summary and item.summary:
-            snippet = " ".join(item.summary.split())[: args.summary]
-            print(f"  > {snippet}")
+            snippet = " ".join(storemod.clean_summary(item.summary).split())[: args.summary]
+            if snippet:
+                print(f"  > {snippet}")
         print()
     return 0
 
@@ -166,23 +167,24 @@ def _cmd_sources(args: argparse.Namespace) -> int:
 
 
 def _cmd_briefing(args: argparse.Namespace) -> int:
-    """Fetch subscribed sources and report what is new."""
+    """Fetch subscribed sources and report what has not been read yet."""
     with storemod.Store(args.db) as store:
         rows = store.list_sources()
         if not rows:
             print("No sources subscribed. Use `mote subscribe <feed-url>` first.")
             return 1
         urls = [row["url"] for row in rows]
-        outcome = readermod.run(store, urls, timeout=args.timeout, limit=args.limit)
+        outcome = readermod.run(store, urls, timeout=args.timeout, limit=args.fetch_limit)
         print(
             readermod.format_briefing(
                 outcome,
                 store,
                 summary_chars=args.summary,
                 mark_seen=args.mark_seen,
+                limit=args.limit,
             )
         )
-    return 0 if not outcome.failed() else 0
+    return 0
 
 
 def _cmd_history(args: argparse.Namespace) -> int:
@@ -237,8 +239,11 @@ def build_parser() -> argparse.ArgumentParser:
     sources = sub.add_parser("sources", help="list subscribed sources")
     sources.set_defaults(func=_cmd_sources)
 
-    briefing = sub.add_parser("briefing", help="fetch sources and show only new items")
-    briefing.add_argument("--limit", type=int, default=50, help="max items per source")
+    briefing = sub.add_parser("briefing", help="fetch sources and show what is unread")
+    briefing.add_argument("--limit", type=int, default=0, help="max items to display (0 = all)")
+    briefing.add_argument(
+        "--fetch-limit", type=int, default=50, help="max items to fetch per source"
+    )
     briefing.add_argument("--summary", type=int, default=0, help="show N chars of summary")
     briefing.add_argument("--mark-seen", action="store_true", help="mark shown items as read")
     briefing.set_defaults(func=_cmd_briefing)

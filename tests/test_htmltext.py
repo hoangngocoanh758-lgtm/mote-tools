@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from mote_tools import fetch as fetchmod  # noqa: E402
 from mote_tools import htmltext  # noqa: E402
+from mote_tools import store as storemod  # noqa: E402
 
 
 class TestParsing(unittest.TestCase):
@@ -218,6 +219,32 @@ class TestFeed(unittest.TestCase):
         <description>Just plain text</description></item></channel></rss>"""
         feed = fetchmod.parse_feed(xml)
         self.assertEqual(feed.items[0].summary, "Just plain text")
+
+
+class TestCleanSummary(unittest.TestCase):
+    def test_hn_boilerplate_removed(self):
+        raw = (
+            "Article URL: https://example.com/a Comments URL: "
+            "https://news.ycombinator.com/item?id=1"
+        )
+        cleaned = storemod.clean_summary(raw)
+        self.assertNotIn("Article URL", cleaned)
+        self.assertNotIn("Comments URL", cleaned)
+
+    def test_repeated_boilerplate_removed(self):
+        raw = (
+            "Article URL: https://example.com/a Comments URL: https://x.com/1 "
+            "Article URL: https://example.com/a"
+        )
+        cleaned = storemod.clean_summary(raw)
+        self.assertNotIn("Article URL", cleaned)
+
+    def test_real_summary_kept(self):
+        raw = "Release: datasette-charts 0.4a0 The new plugin has its own hook."
+        self.assertEqual(storemod.clean_summary(raw), raw)
+
+    def test_empty(self):
+        self.assertEqual(storemod.clean_summary(""), "")
 
 
 class TestFeedDetection(unittest.TestCase):

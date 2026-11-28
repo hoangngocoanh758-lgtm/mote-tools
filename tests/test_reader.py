@@ -110,19 +110,37 @@ class TestRun(ReaderTestBase):
 
 
 class TestBriefing(ReaderTestBase):
-    def test_briefing_lists_new_items(self):
+    def test_briefing_lists_unread_items(self):
         self._stub_fetch({"https://f.example/rss": FakeResponse(html=RSS)})
         outcome = reader.run(self.store, ["https://f.example/rss"])
         text = reader.format_briefing(outcome, self.store)
-        self.assertIn("2 new item(s)", text)
+        self.assertIn("2 unread item(s)", text)
         self.assertIn("Alpha Post", text)
         self.assertIn("Test Feed", text)
 
+    def test_briefing_shows_items_after_mark_seen(self):
+        """A briefing reports what is unread, not only what this run added."""
+        self._stub_fetch({"https://f.example/rss": FakeResponse(html=RSS)})
+        outcome = reader.run(self.store, ["https://f.example/rss"])
+        reader.format_briefing(outcome, self.store, mark_seen=True)
+        # A later run with nothing new should report nothing unread.
+        again = reader.run(self.store, ["https://f.example/rss"])
+        text = reader.format_briefing(again, self.store)
+        self.assertIn("Nothing new.", text)
+
+    def test_briefing_limit_truncates_display(self):
+        self._stub_fetch({"https://f.example/rss": FakeResponse(html=RSS)})
+        outcome = reader.run(self.store, ["https://f.example/rss"])
+        text = reader.format_briefing(outcome, self.store, limit=1)
+        self.assertIn("1 unread item(s)", text)
+        self.assertNotIn("Beta Post", text)
+
     def test_briefing_reports_nothing_new(self):
         self._stub_fetch({"https://f.example/rss": FakeResponse(html=RSS)})
-        reader.run(self.store, ["https://f.example/rss"])
         outcome = reader.run(self.store, ["https://f.example/rss"])
-        text = reader.format_briefing(outcome, self.store)
+        reader.format_briefing(outcome, self.store, mark_seen=True)
+        outcome2 = reader.run(self.store, ["https://f.example/rss"])
+        text = reader.format_briefing(outcome2, self.store)
         self.assertIn("Nothing new.", text)
 
     def test_mark_seen_moves_items_to_read(self):

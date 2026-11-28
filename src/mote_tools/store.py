@@ -48,6 +48,27 @@ TRACKING_PREFIXES = ("utm_", "pk_", "ga_", "hsa_", "at_", "ns_", "cmp_")
 # Suffixes publishers append to a title, e.g. "Foo - The Site".
 TITLE_SEPARATORS = (" | ", " - ", " — ", " :: ", " » ", " -- ")
 
+# Feed boilerplate that carries no information for a reader.
+# hnrss.org puts a link block in every <description>.
+_NOISE_SUMMARY = re.compile(
+    r"^\s*(article\s*url|comments\s*url)\s*:\s*https?://\S+\s*"
+    r"(\(\s*comments\s*url\s*:\s*https?://\S+\s*\))?\s*",
+    re.IGNORECASE,
+)
+
+
+def clean_summary(summary: str) -> str:
+    """Drop feed boilerplate that says nothing to a reader."""
+    if not summary:
+        return ""
+    text = summary.strip()
+    previous = None
+    # Feed boilerplate can repeat; strip repeatedly until it stops changing.
+    while previous != text:
+        previous = text
+        text = _NOISE_SUMMARY.sub("", text).strip()
+    return text
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sources (
     id       INTEGER PRIMARY KEY,
@@ -428,6 +449,7 @@ __all__ = [
     "AddResult",
     "Item",
     "Store",
+    "clean_summary",
     "default_db_path",
     "format_date",
     "normalize_title",

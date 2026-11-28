@@ -84,7 +84,7 @@ def fetch_source(
         is_new, item = store.add_item(
             title=entry.title,
             link=link,
-            summary=entry.summary,
+            summary=storemod.clean_summary(entry.summary),
             published_raw=entry.published,
             source_id=source_id,
             source_url=url,
@@ -122,15 +122,22 @@ def format_briefing(
     store: storemod.Store,
     summary_chars: int = 0,
     mark_seen: bool = False,
+    limit: int = 0,
 ) -> str:
-    """Render a run as a readable briefing."""
+    """Render a briefing of everything not yet read.
+
+    "Not yet read" is the right unit here, not "added during this run":
+    subscribing fetches and records every item at once, so a run-based
+    definition would show nothing on the first briefing and would lose
+    items that arrived while a source was briefly unreachable.
+    """
     lines: List[str] = []
-    items = outcome.new_items
+    items = store.unseen(limit=limit or 10_000)
 
     if not items:
         lines.append("Nothing new.")
     else:
-        lines.append(f"{len(items)} new item(s).")
+        lines.append(f"{len(items)} unread item(s).")
         lines.append("")
 
     by_source: Dict[str, List[storemod.Item]] = {}
@@ -168,7 +175,7 @@ def format_briefing(
 
     stats = store.stats()
     lines.append(
-        f"({stats['total']} known, {stats['unseen']} unseen, "
+        f"({stats['total']} known, {stats['unseen']} unread, "
         f"{stats['seen']} read, {stats['sources']} sources)"
     )
 
