@@ -136,7 +136,7 @@ src/mote_tools/
   reader.py     multi-source incremental runs and briefing formatting
   cli.py        read / feed / test / subscribe / briefing / sources / history
 scripts/        review-snapshot.sh (fixed commit for outside reviewers)
-tests/          94 unit tests
+tests/          113 unit tests
 ```
 
 ## Tests
@@ -145,7 +145,7 @@ tests/          94 unit tests
 python3 -m unittest discover -s tests -v
 ```
 
-94 tests cover parsing of malformed markup, document order, title handling,
+113 tests cover parsing of malformed markup, document order, title handling,
 noise stripping, Markdown rendering, RSS/Atom parsing, feed detection, URL
 and title normalization, date parsing, the persistent store, and
 multi-source incremental runs.
