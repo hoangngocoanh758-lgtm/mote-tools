@@ -319,6 +319,11 @@ class Store:
         Returns ``(is_new, item)``. An item whose normalized URL was seen
         before, or whose normalized title matches a previously seen item,
         is not added again.
+
+        A known item is still *refreshed*: if the feed now carries better
+        metadata for it (a summary that was empty or boilerplate before, a
+        published date that appeared later), the stored row is updated.
+        Stored data should not be frozen just because it was seen first.
         """
         u_key = url_key(link)
         t_key = title_key(title)
@@ -327,6 +332,8 @@ class Store:
             "SELECT * FROM items WHERE url_key = ?", (u_key,)
         ).fetchone()
         if existing:
+            self._refresh(existing, title, link, summary, published_raw,
+                          source_id, source_url)
             return False, self._to_item(existing)
 
         if t_key:
@@ -335,6 +342,8 @@ class Store:
                 (t_key,),
             ).fetchone()
             if existing:
+                self._refresh(existing, title, link, summary, published_raw,
+                              source_id, source_url)
                 return False, self._to_item(existing)
 
         published = parse_date(published_raw)
@@ -361,6 +370,48 @@ class Store:
             "SELECT * FROM items WHERE id = ?", (cursor.lastrowid,)
         ).fetchone()
         return True, self._to_item(row)
+
+    def _refresh(
+        self,
+        row: sqlite3.Row,
+        title: str,
+        link: str,
+        summary: str,
+        published_raw: str,
+        source_id: Optional[int],
+        source_url: str,
+    ) -> None:
+        """Update a known item when the feed carries better metadata."""
+        updates: List = []
+        values: List = []
+
+        if title and title != (row["title"] or ""):
+            updates.append("title = ?")
+            values.append(title)
+        if summary and summary != (row["summary"] or ""):
+            updates.append("summary = ?")
+            values.append(summary)
+        if published_raw and not row["published_raw"]:
+            published = parse_date(published_raw)
+            if published:
+                updates.append("published = ?")
+                values.append(published)
+                updates.append("published_raw = ?")
+                values.append(published_raw)
+        if source_id and not row["source_id"]:
+            updates.append("source_id = ?")
+            values.append(source_id)
+        if source_url and not row["source_url"]:
+            updates.append("source_url = ?")
+            values.append(source_url)
+
+        if not updates:
+            return
+        values.append(row["id"])
+        self.db.execute(
+            f"UPDATE items SET {', '.join(updates)} WHERE id = ?", values
+        )
+        self.db.commit()
 
     def unseen(self, limit: int = 50, source_url: Optional[str] = None) -> List[Item]:
         query = "SELECT * FROM items WHERE seen_at IS NULL"

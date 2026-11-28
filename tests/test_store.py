@@ -178,6 +178,29 @@ class TestStore(unittest.TestCase):
         titles = [i.title for i in self.store.unseen()]
         self.assertEqual(titles, ["Newer", "Older"])
 
+    def test_known_item_summary_is_refreshed(self):
+        """Stored data must not freeze just because it was seen first."""
+        self.store.add_item("Post", "https://example.com/1", summary="")
+        self.store.add_item("Post", "https://example.com/1", summary="A real summary")
+        items = self.store.history()
+        self.assertEqual(items[0].summary, "A real summary")
+        self.assertEqual(self.store.stats()["total"], 1)
+
+    def test_known_item_date_is_refreshed(self):
+        self.store.add_item("Post", "https://example.com/1")
+        self.store.add_item(
+            "Post", "https://example.com/1", published_raw="Sat, 28 Nov 2026 10:00:00 +0000"
+        )
+        items = self.store.history()
+        self.assertIsNotNone(items[0].published)
+
+    def test_refresh_does_not_duplicate_or_downgrade(self):
+        self.store.add_item("Post", "https://example.com/1", summary="Good summary")
+        self.store.add_item("Post", "https://example.com/1", summary="")
+        items = self.store.history()
+        self.assertEqual(items[0].summary, "Good summary")
+        self.assertEqual(self.store.stats()["total"], 1)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
