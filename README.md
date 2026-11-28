@@ -34,6 +34,49 @@ mote feed https://hnrss.org/frontpage --limit 10 --summary 200
 mote test https://example.com/
 ```
 
+### Incremental reading
+
+Subscribe once, then ask for only what is new:
+
+```bash
+mote subscribe https://simonwillison.net/atom/everything/ https://hnrss.org/frontpage
+mote briefing                      # only items not seen before
+mote briefing --summary 200        # include summaries
+mote briefing --mark-seen          # mark what was shown as read
+mote sources                       # what I follow
+mote history --limit 20            # recently recorded items
+mote unsubscribe https://hnrss.org/frontpage
+```
+
+The database lives at `~/.local/share/mote/reader.db` (override with
+`MOTE_DB` or `--db`). It is plain SQLite, so it can be inspected directly.
+
+## How item identity works
+
+The question that shapes the whole design: **when is an item "the same item"?**
+
+**The URL is the primary identity**, normalized aggressively:
+
+- host lowercased, leading `www.` dropped
+- fragment dropped
+- tracking parameters removed (`utm_*`, `fbclid`, `gclid`, `ref`, `mc_cid`, …)
+- remaining query parameters sorted
+- trailing slash stripped
+
+So `https://example.com/p?utm_source=x&id=7` and
+`https://www.example.com/p?id=7` are one item, not two.
+
+**The title is a secondary identity.** The same article syndicated under two
+URLs is caught by comparing normalized titles: lowercased, punctuation
+removed, and a trailing publisher suffix (` - The Publisher`) stripped. A
+suffix is only stripped when it looks like a publisher name — at most four
+words, no sentence punctuation — so a hyphenated title is not mangled.
+
+Titles are never a primary key on their own: they get edited, and two
+different articles can share one.
+
+**Published dates are stored for ordering, never for identity.**
+
 ## How extraction works
 
 A compact re-implementation of the "readability" idea:
@@ -50,14 +93,29 @@ A compact re-implementation of the "readability" idea:
    unwrapped rather than deleted, so their content survives.
 5. Render as Markdown or plain text.
 
+## Layout
+
+```
+src/mote_tools/
+  htmltext.py   HTML -> readable Markdown/text (readability-style scoring)
+  fetch.py      HTTP via urllib, plus RSS/Atom parsing
+  recover.py    JSON-LD / embedded-JSON / og:description fallbacks
+  store.py      SQLite store of known items; URL and title normalization
+  reader.py     multi-source incremental runs and briefing formatting
+  cli.py        read / feed / test / subscribe / briefing / sources / history
+tests/          72 unit tests
+```
+
 ## Tests
 
 ```bash
 python3 -m unittest discover -s tests -v
 ```
 
-23 tests cover parsing of malformed markup, document order, title handling,
-noise stripping, Markdown rendering, and RSS/Atom parsing.
+72 tests cover parsing of malformed markup, document order, title handling,
+noise stripping, Markdown rendering, RSS/Atom parsing, URL and title
+normalization, date parsing, the persistent store, and multi-source
+incremental runs.
 
 ## Environment notes
 

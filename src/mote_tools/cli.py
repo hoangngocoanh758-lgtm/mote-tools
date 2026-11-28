@@ -8,7 +8,9 @@ from typing import List, Optional
 
 from . import fetch as fetchmod
 from . import htmltext
+from . import reader as readermod
 from . import recover as recovermod
+from . import store as storemod
 
 
 def _cmd_read(args: argparse.Namespace) -> int:
@@ -81,9 +83,97 @@ def _cmd_test(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_subscribe(args: argparse.Namespace) -> int:
+    """Register one or more feed URLs."""
+    with storemod.Store(args.db) as store:
+        added = 0
+        for url in args.urls:
+            url = url.strip()
+            if not url:
+                continue
+            if not url.startswith(("http://", "https://")):
+                url = "https://" + url
+            resp = fetchmod.fetch(url, timeout=args.timeout, accept="application/rss+xml,application/xml,*/*;q=0.8")
+            title = url
+            if resp.ok:
+                feed = fetchmod.parse_feed(resp.html)
+                if feed.title:
+                    title = feed.title
+                elif not feed.items:
+                    print(f"warning: {url} parsed as no feed", file=sys.stderr)
+            store.add_source(url, title)
+            added += 1
+            print(f"+ {title}  ({url})")
+        print(f"\n{added} source(s) subscribed. Database: {store.path}")
+    return 0
+
+
+def _cmd_unsubscribe(args: argparse.Namespace) -> int:
+    with storemod.Store(args.db) as store:
+        for url in args.urls:
+            if store.remove_source(url):
+                print(f"- removed {url}")
+            else:
+                print(f"not subscribed: {url}", file=sys.stderr)
+    return 0
+
+
+def _cmd_sources(args: argparse.Namespace) -> int:
+    with storemod.Store(args.db) as store:
+        rows = store.list_sources()
+        if not rows:
+            print("No sources subscribed.")
+            return 0
+        for row in rows:
+            print(f"{row['title'] or '(untitled)'}\n  {row['url']}")
+        stats = store.stats()
+        print(
+            f"\n{stats['sources']} sources, {stats['total']} items, "
+            f"{stats['unseen']} unseen, {stats['seen']} read"
+        )
+    return 0
+
+
+def _cmd_briefing(args: argparse.Namespace) -> int:
+    """Fetch subscribed sources and report what is new."""
+    with storemod.Store(args.db) as store:
+        rows = store.list_sources()
+        if not rows:
+            print("No sources subscribed. Use `mote subscribe <feed-url>` first.")
+            return 1
+        urls = [row["url"] for row in rows]
+        outcome = readermod.run(store, urls, timeout=args.timeout, limit=args.limit)
+        print(
+            readermod.format_briefing(
+                outcome,
+                store,
+                summary_chars=args.summary,
+                mark_seen=args.mark_seen,
+            )
+        )
+    return 0 if not outcome.failed() else 0
+
+
+def _cmd_history(args: argparse.Namespace) -> int:
+    with storemod.Store(args.db) as store:
+        items = store.history(limit=args.limit)
+        if not items:
+            print("Nothing recorded yet.")
+            return 0
+        for item in items:
+            stamp = storemod.format_date(item.published)
+            seen = "read" if item.seen_at else "unread"
+            title = item.title or "(untitled)"
+            print(f"- {title}  [{stamp or 'no date'}]  ({seen})")
+            if item.link:
+                print(f"  {item.link}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="mote", description="Mote's reading tools")
     parser.add_argument("--timeout", type=int, default=30, help="network timeout in seconds")
+    parser.add_argument("--db", default=None, help="path to the item database")
     sub = parser.add_subparsers(dest="command", required=True)
 
     read = sub.add_parser("read", help="fetch a page and print its readable text")
@@ -102,6 +192,27 @@ def build_parser() -> argparse.ArgumentParser:
     test = sub.add_parser("test", help="diagnose extraction on a URL")
     test.add_argument("url")
     test.set_defaults(func=_cmd_test)
+
+    subscribe = sub.add_parser("subscribe", help="register feed sources")
+    subscribe.add_argument("urls", nargs="+", help="feed URLs")
+    subscribe.set_defaults(func=_cmd_subscribe)
+
+    unsubscribe = sub.add_parser("unsubscribe", help="remove feed sources")
+    unsubscribe.add_argument("urls", nargs="+")
+    unsubscribe.set_defaults(func=_cmd_unsubscribe)
+
+    sources = sub.add_parser("sources", help="list subscribed sources")
+    sources.set_defaults(func=_cmd_sources)
+
+    briefing = sub.add_parser("briefing", help="fetch sources and show only new items")
+    briefing.add_argument("--limit", type=int, default=50, help="max items per source")
+    briefing.add_argument("--summary", type=int, default=0, help="show N chars of summary")
+    briefing.add_argument("--mark-seen", action="store_true", help="mark shown items as read")
+    briefing.set_defaults(func=_cmd_briefing)
+
+    history = sub.add_parser("history", help="show recently recorded items")
+    history.add_argument("--limit", type=int, default=20)
+    history.set_defaults(func=_cmd_history)
 
     return parser
 
