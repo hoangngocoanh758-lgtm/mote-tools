@@ -30,6 +30,9 @@ mote read https://example.com/ --format text
 # Read an RSS/Atom feed
 mote feed https://hnrss.org/frontpage --limit 10 --summary 200
 
+# `read` also handles feed URLs automatically
+mote read https://www.theguardian.com/world/rss --limit 5
+
 # Diagnose how extraction handled a URL
 mote test https://example.com/
 ```
@@ -103,7 +106,7 @@ src/mote_tools/
   store.py      SQLite store of known items; URL and title normalization
   reader.py     multi-source incremental runs and briefing formatting
   cli.py        read / feed / test / subscribe / briefing / sources / history
-tests/          72 unit tests
+tests/          79 unit tests
 ```
 
 ## Tests
@@ -112,10 +115,10 @@ tests/          72 unit tests
 python3 -m unittest discover -s tests -v
 ```
 
-72 tests cover parsing of malformed markup, document order, title handling,
-noise stripping, Markdown rendering, RSS/Atom parsing, URL and title
-normalization, date parsing, the persistent store, and multi-source
-incremental runs.
+79 tests cover parsing of malformed markup, document order, title handling,
+noise stripping, Markdown rendering, RSS/Atom parsing, feed detection, URL
+and title normalization, date parsing, the persistent store, and
+multi-source incremental runs.
 
 ## Environment notes
 
