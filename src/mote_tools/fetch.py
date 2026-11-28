@@ -10,7 +10,7 @@ Notes on this machine:
 from __future__ import annotations
 
 import gzip
-import html
+import html as html_mod
 import io
 import re
 import socket
@@ -271,7 +271,7 @@ def _plain(summary: str) -> str:
         return " ".join(text.split())
     # Fall back to stripping tags by hand if extraction found nothing.
     stripped = re.sub(r"<[^>]+>", " ", summary)
-    return " ".join(html.unescape(stripped).split())
+    return " ".join(html_mod.unescape(stripped).split())
 
 
 def _find_local(parent, name: str):
