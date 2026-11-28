@@ -90,6 +90,31 @@ class TestRecover(unittest.TestCase):
     def test_nothing_to_recover(self):
         self.assertEqual(recover.recover("<html><body></body></html>"), "")
 
+    def test_site_boilerplate_is_not_offered_as_content(self):
+        """og:description holding the site's 'about' copy is not the article."""
+        html = (
+            '<html><head>'
+            '<meta property="og:title" content="知乎 - 有问题，就会有答案">'
+            '<meta property="og:description" content="'
+            + "知乎，中文互联网高质量的问答社区和创作者聚集的原创内容平台，"
+              "于 2011 年 1 月正式上线，用我们的见解启迪你的智慧，服务广大用户。 "
+              * 2
+            + '">'
+            "</head><body></body></html>"
+        )
+        out = recover.recover(html)
+        self.assertEqual(out, "", "site boilerplate must not be returned as content")
+
+    def test_real_description_is_still_returned(self):
+        html = (
+            '<html><head><meta property="og:description" content="'
+            + "A genuine article summary that describes what this page is about "
+              "and why it matters to the reader. "
+            + '"></head><body></body></html>'
+        )
+        out = recover.recover(html)
+        self.assertIn("genuine article summary", out)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -153,6 +153,37 @@ def _meta_content(html_text: str, name: str) -> str:
     return ""
 
 
+def _looks_like_site_description(html_text: str, candidate: str) -> bool:
+    """True when a recovered summary is really the site's boilerplate.
+
+    Some sites put their own "about" copy in og:description when the
+    article body is rendered client-side. Recovering that gives a
+    plausible-looking paragraph that is not the article, which is worse
+    than reporting nothing.
+    """
+    if not candidate:
+        return False
+
+    lowered = candidate.lower()
+    markers = (
+        "知乎，中文互联网", "欢迎来到", "sign up", "subscribe to our",
+        "is a magazine of", "newsletter", "our mission", "about us",
+        "版权所有", "版权所有。", "powered by rss",
+    )
+    for marker in markers:
+        if marker in lowered:
+            return True
+
+    # If the candidate largely repeats the page title, it is the site name.
+    title = _meta_content(html_text, "og:title") or _meta_content(html_text, "title")
+    site_name = _meta_content(html_text, "og:site_name")
+    for candidate_text in (title, site_name):
+        if candidate_text and len(candidate_text) > 8:
+            if candidate_text.lower() in lowered:
+                return True
+    return False
+
+
 def recover(html_text: str) -> str:
     """Best-effort recovery of article text from a JS-rendered page.
 
@@ -176,10 +207,10 @@ def recover(html_text: str) -> str:
         if text:
             return text
 
-    # 3. Meta description.
+    # 3. Meta description, unless it is really the site's boilerplate.
     for prop in ("og:description", "description", "twitter:description"):
         value = _meta_content(html_text, prop)
-        if len(value) > 80:
+        if len(value) > 80 and not _looks_like_site_description(html_text, value):
             return value
     return ""
 
