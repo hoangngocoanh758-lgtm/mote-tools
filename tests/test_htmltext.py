@@ -1,0 +1,204 @@
+"""Tests for the HTML text extractor.
+
+Run with:  PYTHONPATH=src python3 -m unittest discover -s tests -v
+"""
+
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+
+from mote_tools import fetch as fetchmod  # noqa: E402
+from mote_tools import htmltext  # noqa: E402
+
+
+class TestParsing(unittest.TestCase):
+    def test_basic_tree(self):
+        root = htmltext.parse("<html><body><p>hi</p></body></html>")
+        self.assertEqual(len(root.children), 1)
+        self.assertEqual(root.children[0].tag, "html")
+
+    def test_unbalanced_markup_does_not_raise(self):
+        for bad in [
+            "<p>one<p>two",
+            "<div><span>text",
+            "</p></div>",
+            "<table><tr><td>x",
+            "<a href='x'>link",
+            "<<>><p>x",
+        ]:
+            with self.subTest(bad=bad):
+                root = htmltext.parse(bad)
+                self.assertIsInstance(root.text_content(), str)
+
+    def test_script_and_style_dropped(self):
+        doc = htmltext.extract(
+            "<html><body><script>var x=1;</script><style>p{}</style>"
+            "<p>Real content here.</p></body></html>"
+        )
+        self.assertNotIn("var x", doc.text())
+        self.assertNotIn("p{}", doc.text())
+        self.assertIn("Real content", doc.text())
+
+    def test_document_order_is_preserved(self):
+        """Text must not drift to the end of a sentence."""
+        html = (
+            '<p>See <a href="https://example.com">the site</a> for details.</p>'
+        )
+        doc = htmltext.extract(f"<html><body>{html}</body></html>")
+        self.assertIn("the site for details", doc.text())
+
+
+class TestExtraction(unittest.TestCase):
+    def test_title_from_title_tag(self):
+        doc = htmltext.extract("<html><head><title>My Page</title></head><body><p>x</p></body></html>")
+        self.assertEqual(doc.title, "My Page")
+
+    def test_title_prefers_h1_over_title_when_title_missing(self):
+        doc = htmltext.extract("<html><body><h1>Heading</h1><p>Text</p></body></html>")
+        self.assertEqual(doc.title, "Heading")
+
+    def test_leading_duplicate_title_removed(self):
+        doc = htmltext.extract(
+            "<html><head><title>Page</title></head>"
+            "<body><h1>Page</h1><p>Body text that is long enough to count.</p></body></html>"
+        )
+        self.assertEqual(doc.text().count("Page"), 0)
+        self.assertIn("Body text", doc.text())
+
+    def test_navigation_removed(self):
+        doc = htmltext.extract(
+            "<html><body><nav><a href='/a'>Home</a><a href='/b'>About</a></nav>"
+            "<p>Substantial article paragraph with actual words in it.</p></body></html>"
+        )
+        self.assertNotIn("Home", doc.text())
+
+    def test_link_heavy_block_not_chosen(self):
+        doc = htmltext.extract(
+            "<html><body>"
+            "<div class='sidebar'><a href='/1'>One</a><a href='/2'>Two</a>"
+            "<a href='/3'>Three</a><a href='/4'>Four</a></div>"
+            "<div class='article-content'><p>This is the real article text, and it "
+            "has enough words to be worth extracting properly.</p></div>"
+            "</body></html>"
+        )
+        self.assertIn("real article text", doc.text())
+        self.assertNotIn("Three", doc.text())
+
+    def test_class_hint_favors_article(self):
+        doc = htmltext.extract(
+            "<html><body>"
+            "<div class='comments'><p>Some comment text that is reasonably long here.</p></div>"
+            "<div class='post-content'><p>Actual article body text, long enough to score.</p></div>"
+            "</body></html>"
+        )
+        self.assertIn("Actual article body", doc.text())
+        self.assertNotIn("Some comment text", doc.text())
+
+    def test_empty_document(self):
+        doc = htmltext.extract("<html><body></body></html>")
+        self.assertIsInstance(doc.text(), str)
+        self.assertIsInstance(doc.markdown(), str)
+
+    def test_head_and_title_not_in_body_text(self):
+        doc = htmltext.extract(
+            "<html><head><title>Doc</title></head>"
+            "<body><p>Actual body content here.</p></body></html>"
+        )
+        self.assertNotIn("Doc", doc.text())
+
+    def test_bare_text_is_not_lost(self):
+        """Text nodes outside <p> must still reach the output."""
+        doc = htmltext.extract(
+            "<html><body><div>Loose text without a paragraph wrapper.</div></body></html>"
+        )
+        self.assertIn("Loose text", doc.text())
+        self.assertIn("Loose text", doc.markdown())
+
+    def test_noise_wrapper_with_prose_is_unwrapped_not_deleted(self):
+        """HN puts comment text inside div.comment; the text must survive."""
+        doc = htmltext.extract(
+            "<html><body><table><tr><td>"
+            "<span class='comhead'>someuser on July 15</span>"
+            "<div class='commtext c00'>The actual comment body text.</div>"
+            "</td></tr></table></body></html>"
+        )
+        self.assertIn("actual comment body", doc.text())
+
+    def test_sidebar_removed_but_article_kept(self):
+        doc = htmltext.extract(
+            "<html><body>"
+            "<div class='sidebar'><p>Sidebar blurb that is fairly long indeed.</p></div>"
+            "<div class='article-body'><p>Real article content that matters a lot.</p></div>"
+            "</body></html>"
+        )
+        self.assertIn("Real article content", doc.text())
+        self.assertNotIn("Sidebar blurb", doc.text())
+
+
+class TestRendering(unittest.TestCase):
+    def test_markdown_links(self):
+        doc = htmltext.extract(
+            '<html><body><p>Go <a href="https://x.com">here</a> now.</p></body></html>'
+        )
+        self.assertIn("[here](https://x.com)", doc.markdown())
+
+    def test_markdown_emphasis(self):
+        doc = htmltext.extract("<html><body><p><strong>bold</strong> and <em>soft</em></p></body></html>")
+        self.assertIn("**bold**", doc.markdown())
+        self.assertIn("*soft*", doc.markdown())
+
+    def test_code_block_preserved(self):
+        doc = htmltext.extract(
+            "<html><body><pre><code>def f():\n    return 1</code></pre></body></html>"
+        )
+        self.assertIn("def f():", doc.markdown())
+        self.assertIn("```", doc.markdown())
+
+    def test_headings(self):
+        doc = htmltext.extract("<html><body><h2>Section</h2><p>Body.</p></body></html>")
+        self.assertIn("## Section", doc.markdown())
+
+    def test_list(self):
+        doc = htmltext.extract(
+            "<html><body><ul><li>alpha</li><li>beta</li></ul></body></html>"
+        )
+        self.assertIn("- alpha", doc.markdown())
+        self.assertIn("- beta", doc.markdown())
+
+
+class TestFeed(unittest.TestCase):
+    def test_rss(self):
+        xml = """<?xml version="1.0"?>
+        <rss version="2.0"><channel><title>Feed</title><link>https://e.com</link>
+        <description>Desc</description>
+        <item><title>Item One</title><link>https://e.com/1</link>
+        <description>Summary one</description><pubDate>Sat, 28 Nov 2026 10:00:00 +0000</pubDate>
+        </item></channel></rss>"""
+        feed = fetchmod.parse_feed(xml)
+        self.assertEqual(feed.title, "Feed")
+        self.assertEqual(len(feed.items), 1)
+        self.assertEqual(feed.items[0].title, "Item One")
+        self.assertEqual(feed.items[0].link, "https://e.com/1")
+        self.assertIn("Summary one", feed.items[0].summary)
+
+    def test_atom(self):
+        xml = """<?xml version="1.0"?>
+        <feed xmlns="http://www.w3.org/2005/Atom"><title>Atom Feed</title>
+        <entry><title>Entry One</title>
+        <link rel="alternate" href="https://a.com/1"/>
+        <summary>Atom summary</summary>
+        <updated>2026-11-28T10:00:00Z</updated></entry></feed>"""
+        feed = fetchmod.parse_feed(xml)
+        self.assertEqual(feed.title, "Atom Feed")
+        self.assertEqual(len(feed.items), 1)
+        self.assertEqual(feed.items[0].link, "https://a.com/1")
+
+    def test_malformed_feed(self):
+        feed = fetchmod.parse_feed("not xml at all <<<")
+        self.assertEqual(feed.items, [])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

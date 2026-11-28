@@ -1,0 +1,222 @@
+"""Fetching layer: HTTP with sane defaults, plus RSS/Atom parsing.
+
+Notes on this machine:
+  * DNS resolves every public host into 198.18.0.0/15 (a transparent proxy),
+    so hostname-based blocklists are useless here. `curl` works; some
+    purpose-built fetchers refuse the range.
+  * The network is slow: allow generous timeouts.
+"""
+
+from __future__ import annotations
+
+import gzip
+import io
+import re
+import socket
+import urllib.error
+import urllib.request
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass, field
+from typing import List, Optional
+
+DEFAULT_UA = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/131.0.0.0 Safari/537.36 Mote/0.1 (+reading agent)"
+)
+DEFAULT_TIMEOUT = 30
+
+
+@dataclass
+class Response:
+    url: str
+    final_url: str = ""
+    status: int = 0
+    html: str = ""
+    content_type: str = ""
+    headers: dict = field(default_factory=dict)
+
+    @property
+    def ok(self) -> bool:
+        return 200 <= self.status < 300
+
+
+def _decompress(raw: bytes, encoding: str) -> bytes:
+    encoding = (encoding or "").lower()
+    if "gzip" in encoding:
+        try:
+            return gzip.GzipFile(fileobj=io.BytesIO(raw)).read()
+        except OSError:
+            return raw
+    return raw
+
+
+def fetch(
+    url: str,
+    timeout: int = DEFAULT_TIMEOUT,
+    user_agent: str = DEFAULT_UA,
+    max_bytes: int = 8 * 1024 * 1024,
+    accept: str = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+) -> Response:
+    """GET a URL and return the decoded body."""
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": user_agent,
+            "Accept": accept,
+            "Accept-Language": "en-US,en;q=0.9",
+            "Accept-Encoding": "gzip, deflate",
+            "Connection": "close",
+        },
+    )
+    resp = Response(url=url)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as raw:
+            resp.status = raw.status
+            resp.final_url = raw.geturl()
+            resp.content_type = raw.headers.get("Content-Type", "")
+            resp.headers = dict(raw.headers)
+            data = raw.read(max_bytes)
+            data = _decompress(data, raw.headers.get("Content-Encoding", ""))
+            charset = "utf-8"
+            match = re.search(r"charset=([\w\-]+)", resp.content_type, re.I)
+            if match:
+                charset = match.group(1)
+            try:
+                resp.html = data.decode(charset, errors="replace")
+            except LookupError:
+                resp.html = data.decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as exc:
+        resp.status = exc.code
+        resp.final_url = exc.geturl()
+        resp.content_type = exc.headers.get("Content-Type", "") if exc.headers else ""
+        try:
+            body = exc.read(max_bytes)
+            resp.html = body.decode("utf-8", errors="replace")
+        except Exception:
+            resp.html = ""
+    except (urllib.error.URLError, socket.timeout, OSError) as exc:
+        resp.status = 0
+        resp.html = ""
+        resp.headers["error"] = str(exc)
+    return resp
+
+
+# ---------------------------------------------------------------------------
+# Feeds
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class FeedItem:
+    title: str = ""
+    link: str = ""
+    summary: str = ""
+    published: str = ""
+    author: str = ""
+
+
+@dataclass
+class Feed:
+    title: str = ""
+    link: str = ""
+    description: str = ""
+    items: List[FeedItem] = field(default_factory=list)
+
+
+def _strip_ns(tag: str) -> str:
+    return tag.split("}")[-1].lower()
+
+
+def _text_of(elem) -> str:
+    return "".join(elem.itertext()).strip() if elem is not None else ""
+
+
+def _find_local(parent, name: str):
+    """Find a child by local name, ignoring XML namespaces."""
+    if parent is None:
+        return None
+    for child in parent:
+        if _strip_ns(child.tag) == name.lower():
+            return child
+    return None
+
+
+def _find_all_local(parent, name: str) -> List:
+    if parent is None:
+        return []
+    return [c for c in parent if _strip_ns(c.tag) == name.lower()]
+
+
+def parse_feed(xml_text: str) -> Feed:
+    """Parse an RSS 2.0 or Atom feed."""
+    feed = Feed()
+    try:
+        root = ET.fromstring(xml_text.strip())
+    except ET.ParseError:
+        return feed
+
+    root_name = _strip_ns(root.tag)
+
+    if root_name == "rss":
+        channel = _find_local(root, "channel")
+        if channel is None:
+            return feed
+    elif root_name == "feed":
+        channel = root
+    else:
+        channel = _find_local(root, "channel") or root
+
+    feed.title = _text_of(_find_local(channel, "title"))
+    feed.link = _text_of(_find_local(channel, "link"))
+    feed.description = _text_of(_find_local(channel, "description"))
+
+    items = _find_all_local(channel, "item")
+    if items:
+        for item in items:
+            link = ""
+            link_el = _find_local(item, "link")
+            if link_el is not None:
+                link = (link_el.text or "").strip()
+            creator = _find_local(item, "creator")
+            feed.items.append(
+                FeedItem(
+                    title=_text_of(_find_local(item, "title")),
+                    link=link,
+                    summary=_text_of(_find_local(item, "description")),
+                    published=_text_of(_find_local(item, "pubDate")),
+                    author=_text_of(_find_local(item, "author")) or _text_of(creator),
+                )
+            )
+        return feed
+
+    # Atom
+    entries = _find_all_local(channel, "entry")
+    for entry in entries:
+        link = ""
+        for link_el in _find_all_local(entry, "link"):
+            rel = link_el.get("rel", "alternate")
+            if rel == "alternate" and link_el.get("href"):
+                link = link_el.get("href")
+                break
+        if not link:
+            link_el = _find_local(entry, "link")
+            link = _text_of(link_el)
+        author_el = _find_local(entry, "author")
+        author = ""
+        if author_el is not None:
+            author = _text_of(_find_local(author_el, "name"))
+        summary = _text_of(_find_local(entry, "summary")) or _text_of(_find_local(entry, "content"))
+        feed.items.append(
+            FeedItem(
+                title=_text_of(_find_local(entry, "title")),
+                link=link,
+                summary=summary,
+                published=_text_of(_find_local(entry, "updated"))
+                or _text_of(_find_local(entry, "published")),
+                author=author,
+            )
+        )
+    return feed
+
+
+__all__ = ["Feed", "FeedItem", "Response", "fetch", "parse_feed"]
