@@ -130,6 +130,18 @@ def _cmd_read(args: argparse.Namespace) -> int:
         print(f"# {doc.title}\n")
     if args.url_out:
         print(f"Source: {resp.final_url or resp.url}\n")
+    if not body.strip():
+        # A page that yields nothing is not a successful read. Say so,
+        # and say why, instead of printing an empty body and exiting 0.
+        print(
+            "error: no readable text found.\n"
+            "  The page was fetched, but its body is rendered by "
+            "JavaScript or is not extractable.\n"
+            f"  title: {doc.title}\n"
+            f"  url:   {resp.final_url or resp.url}",
+            file=sys.stderr,
+        )
+        return 1
     print(body)
     return 0
 
@@ -212,6 +224,11 @@ def _cmd_test(args: argparse.Namespace) -> int:
     print(f"links:  {len(body.split('](')) - 1}")
     if recovered:
         print("note:   body recovered from JSON-LD or embedded JSON")
+    if not body.strip():
+        print(
+            "note:   no readable text; the body is rendered by JavaScript "
+            "or is not extractable"
+        )
     print("\n--- markdown (first 1200) ---")
     print(body[:1200])
     return 0

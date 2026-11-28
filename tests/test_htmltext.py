@@ -397,6 +397,41 @@ class TestCleanSummary(unittest.TestCase):
 
 
 class TestCliBehaviour(unittest.TestCase):
+    def test_empty_body_is_reported_not_silently_empty(self):
+        """A page with no extractable text must not look like a success."""
+        import contextlib
+        import io
+        from mote_tools import cli
+
+        class FakeArgs:
+            url = "https://example.com/"
+            timeout = 30
+            format = "auto"
+            title = False
+            url_out = False
+            limit = 20
+            summary = 0
+
+        class FakeResponse:
+            ok = True
+            status = 200
+            html = "<html><body><nav><a href='/x'>Menu</a></nav></body></html>"
+            content_type = "text/html"
+            final_url = "https://example.com/"
+            url = "https://example.com/"
+            headers = {}
+
+        original = cli.fetchmod.fetch
+        cli.fetchmod.fetch = lambda url, **kwargs: FakeResponse()
+        try:
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                code = cli._cmd_read(FakeArgs())
+            self.assertEqual(code, 1)
+            self.assertIn("no readable text", err.getvalue())
+        finally:
+            cli.fetchmod.fetch = original
+
     def test_format_flag_is_not_a_noop(self):
         """--format was documented but never used."""
         from mote_tools.cli import _render_body
