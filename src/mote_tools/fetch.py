@@ -128,6 +128,51 @@ def _strip_ns(tag: str) -> str:
     return tag.split("}")[-1].lower()
 
 
+def _parse_xml_lenient(xml_text: str):
+    """Parse XML, recovering from common real-world malformation.
+
+    Feeds in the wild are frequently not well-formed XML: an unescaped
+    ``&`` in a title, a stray control character, a missing closing tag.
+    ``xml.etree`` rejects the whole document for any of these, so one bad
+    ampersand silently costs every item in the feed.
+
+    The recovery order:
+
+    1. Parse as-is.
+    2. Escape bare ampersands (not already part of an entity).
+    3. Drop characters XML forbids outright.
+    4. Escape stray ``<`` that appear where an entity was meant.
+    """
+    try:
+        return ET.fromstring(xml_text.strip()), False
+    except ET.ParseError:
+        pass
+
+    repaired = re.sub(
+        r"&(?!#\d+;|#x[0-9A-Fa-f]+;|[A-Za-z][A-Za-z0-9]{1,31};)",
+        "&amp;",
+        xml_text,
+    )
+    try:
+        return ET.fromstring(repaired.strip()), True
+    except ET.ParseError:
+        pass
+
+    # Strip characters that are illegal in XML 1.0.
+    cleaned = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", repaired)
+    try:
+        return ET.fromstring(cleaned.strip()), True
+    except ET.ParseError:
+        pass
+
+    # Last resort: escape '<' that is not part of a tag.
+    cleaned = re.sub(r"<(?![a-zA-Z!?/])", "&lt;", cleaned)
+    try:
+        return ET.fromstring(cleaned.strip()), True
+    except ET.ParseError:
+        return None, False
+
+
 def _text_of(elem) -> str:
     return "".join(elem.itertext()).strip() if elem is not None else ""
 
@@ -170,11 +215,14 @@ def _find_all_local(parent, name: str) -> List:
 
 
 def parse_feed(xml_text: str) -> Feed:
-    """Parse an RSS 2.0 or Atom feed."""
+    """Parse an RSS 2.0 or Atom feed.
+
+    Malformed XML is repaired where possible rather than discarded: a feed
+    with one unescaped ampersand should still yield its items.
+    """
     feed = Feed()
-    try:
-        root = ET.fromstring(xml_text.strip())
-    except ET.ParseError:
+    root, repaired = _parse_xml_lenient(xml_text)
+    if root is None:
         return feed
 
     root_name = _strip_ns(root.tag)

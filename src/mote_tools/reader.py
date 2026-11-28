@@ -72,7 +72,7 @@ def fetch_source(
 
     feed = fetchmod.parse_feed(resp.html)
     if not feed.items:
-        result.error = "no items parsed"
+        result.error = "no items parsed (the response may not be a feed)"
         return result
 
     result.ok = True

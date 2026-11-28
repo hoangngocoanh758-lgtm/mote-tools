@@ -232,6 +232,41 @@ class TestFeed(unittest.TestCase):
         feed = fetchmod.parse_feed("not xml at all <<<")
         self.assertEqual(feed.items, [])
 
+    def test_bare_ampersand_does_not_kill_feed(self):
+        """One unescaped & must not cost every item in the feed."""
+        xml = """<?xml version="1.0"?>
+        <rss version="2.0"><channel><title>F</title>
+        <item><title>Tom & Jerry</title><link>https://e.com/1</link></item>
+        <item><title>Second</title><link>https://e.com/2</link></item>
+        </channel></rss>"""
+        feed = fetchmod.parse_feed(xml)
+        self.assertEqual(len(feed.items), 2)
+        self.assertEqual(feed.items[0].title, "Tom & Jerry")
+
+    def test_existing_entities_are_not_double_escaped(self):
+        xml = """<?xml version="1.0"?>
+        <rss version="2.0"><channel><title>F</title>
+        <item><title>Tom &amp; Jerry</title><link>https://e.com/1</link></item>
+        </channel></rss>"""
+        feed = fetchmod.parse_feed(xml)
+        self.assertEqual(feed.items[0].title, "Tom & Jerry")
+
+    def test_numeric_entity_preserved(self):
+        xml = """<?xml version="1.0"?>
+        <rss version="2.0"><channel><title>F</title>
+        <item><title>Caf&#233;</title><link>https://e.com/1</link></item>
+        </channel></rss>"""
+        feed = fetchmod.parse_feed(xml)
+        self.assertEqual(feed.items[0].title, "Café")
+
+    def test_control_characters_removed(self):
+        xml = "<?xml version=\"1.0\"?><rss version=\"2.0\"><channel><title>F</title>" \
+              "<item><title>Bad\x07 Title</title><link>https://e.com/1</link></item>" \
+              "</channel></rss>"
+        feed = fetchmod.parse_feed(xml)
+        self.assertEqual(len(feed.items), 1)
+        self.assertNotIn("\x07", feed.items[0].title)
+
     def test_html_in_description_is_stripped(self):
         xml = """<?xml version="1.0"?>
         <rss version="2.0"><channel><title>F</title>
