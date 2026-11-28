@@ -63,6 +63,8 @@ POSITIVE_HINTS = {
     "text", "blog", "readme", "prose", "markdown", "column", "detail",
     # Common on link aggregators: the comment body and the story item.
     "commtext", "fatitem", "athing", "commenttext", "posttext", "storytext",
+    # GitHub renders the issue body in a marked test id.
+    "markdown-body",
 }
 
 # Class/id fragments that suggest chrome or noise.
@@ -349,12 +351,52 @@ def _score_node(node: Node) -> float:
         return 0.0
     density = node.link_density()
     if density > 0.5:
-        return 0.0
+        # A block that is mostly links is usually a list of headlines or
+        # navigation, not prose. But a *short* heading-like block is
+        # different: a story title on an aggregator is 100% link text by
+        # nature, and dropping it loses the whole point of the page.
+        if not _is_heading_like(node):
+            return 0.0
+        density = min(density, 0.5)
     score = len(text) * (1.0 - density)
     score += _class_bonus(node)
     # A little love for punctuation: prose has commas and periods.
     score += min(30.0, text.count(".") + text.count(",") + text.count("，"))
     return score
+
+
+# Class names that mark a block as *the* article body. These are strong
+# enough to beat a whole-page container: GitHub's issue body lives in
+# "markdown-body" while the surrounding chrome has more text overall.
+_STRONG_CONTENT_CLASSES = {
+    "markdown-body", "post-content", "entry-content", "article-body",
+    "article-content", "story-body", "comment-body", "issue-body",
+}
+
+
+def _is_heading_like(node: Node) -> bool:
+    """True for short blocks whose text is almost entirely a link.
+
+    Headlines on link aggregators are links by nature. Losing them
+    because the "prose minus link density" rule dislikes links loses
+    exactly the information a reader came for.
+    """
+    if node.tag in {"h1", "h2", "h3", "h4", "h5", "h6"}:
+        return True
+    text = node.text_content().strip()
+    if len(text) > 200:
+        return False
+    # A single link, or a short run of them, reads as a headline.
+    links = [n for n in node.walk() if n.tag == "a"]
+    if not links:
+        return False
+    link_chars = sum(len(link.text_content().strip()) for link in links)
+    if link_chars < len(text) * 0.5:
+        return False
+    # Reject blocks that read as navigation: many short links, no sentence.
+    if len(links) > 3:
+        return False
+    return True
 
 
 def _prune_chrome(root: Node) -> None:
@@ -488,10 +530,38 @@ def _is_noise(node: Node) -> bool:
     return _has_class(node, _STRIP_ANYWHERE)
 
 
+def _find_marked_body(root: Node) -> Optional[Node]:
+    """Find a block the page itself marks as the article body.
+
+    GitHub's issue page has more navigation text than issue text, so a
+    length-based score picks the chrome. The site marks the real body
+    ("markdown-body"), and that marker is a stronger signal than any
+    score computed from text length.
+    """
+    for node in root.walk():
+        classes = {c.lower() for c in _class_tokens(node)}
+        if not (classes & _STRONG_CONTENT_CLASSES):
+            continue
+        if len(node.text_content().strip()) < 120:
+            continue
+        return node
+    return None
+
+
 def extract(html_text: str, url: str = "") -> Document:
     root = parse(html_text)
     title = _pick_title(root)
     _prune_chrome(root)
+
+    # A site that marks its own article body wins over any score.
+    marked = _find_marked_body(root)
+    if marked is not None:
+        doc = Document(title, marked, url)
+        if not doc.title:
+            doc.title = url
+        _strip_noise_safely(doc)
+        _drop_leading_title(doc)
+        return doc
 
     candidates: List[Tuple[float, Node]] = []
     for node in root.walk():

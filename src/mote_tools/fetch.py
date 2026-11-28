@@ -19,6 +19,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from typing import List, Optional
+from urllib.parse import quote
 
 DEFAULT_UA = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -49,6 +50,27 @@ def normalize_input_url(url: str) -> str:
     return "https://" + text
 
 
+def sanitize_url(url: str) -> str:
+    """Percent-encode the characters that make urllib raise.
+
+    A space or a non-ASCII character in a typed URL makes
+    ``http.client.InvalidURL`` escape the error handling: it descends
+    from ``HTTPException``, not ``ValueError``.
+    """
+    text = normalize_input_url(url)
+    match = re.match(r"^([a-zA-Z][a-zA-Z0-9+.-]*://)(.*)$", text)
+    if not match:
+        return text
+    scheme, rest = match.group(1), match.group(2)
+    parts = rest.split("/", 1)
+    netloc = parts[0]
+    path = parts[1] if len(parts) > 1 else ""
+    netloc = quote(netloc, safe=":%@[]")
+    if path:
+        path = quote(path, safe="/:@!$&'()*+,;=~%?#")
+    return scheme + netloc + ("/" + path if path else "")
+
+
 @dataclass
 class Response:
     url: str
@@ -57,10 +79,32 @@ class Response:
     html: str = ""
     content_type: str = ""
     headers: dict = field(default_factory=dict)
+    binary: bool = False
 
     @property
     def ok(self) -> bool:
         return isinstance(self.status, int) and 200 <= self.status < 300
+
+    @property
+    def is_pdf(self) -> bool:
+        """True when the body is a PDF rather than text.
+
+        A PDF served as text starts with "%PDF-" and is mostly
+        unprintable. Printing it fills the terminal with binary.
+        """
+        if "pdf" in (self.content_type or "").lower():
+            return True
+        head = self.html[:1024]
+        if head.startswith("%PDF-"):
+            return True
+        # Binary content decoded as text: mostly unprintable characters.
+        if head:
+            printable = sum(
+                1 for ch in head if ch.isprintable() or ch in "\r\n\t"
+            )
+            if printable / len(head) < 0.85:
+                return True
+        return False
 
 
 def _decompress(raw: bytes, encoding: str) -> bytes:
@@ -175,6 +219,10 @@ def _fetch_once(
         resp.status = 0
         resp.html = ""
         resp.headers["error"] = str(exc)
+    except Exception as exc:  # http.client.InvalidURL and friends
+        resp.status = 0
+        resp.html = ""
+        resp.headers["error"] = f"{type(exc).__name__}: {exc}"
     return resp
 
 
@@ -375,4 +423,5 @@ __all__ = [
     "fetch",
     "normalize_input_url",
     "parse_feed",
+    "sanitize_url",
 ]

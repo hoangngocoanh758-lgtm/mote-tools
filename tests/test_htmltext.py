@@ -188,6 +188,54 @@ class TestExtraction(unittest.TestCase):
         self.assertNotIn("\n·\n", markdown)
 
 
+    def test_headline_links_are_not_discarded(self):
+        """A story headline is 100% link text by nature.
+
+        Dropping it because the prose-minus-link-density rule dislikes
+        links loses exactly the information a reader came for.
+        """
+        doc = htmltext.extract(
+            "<html><body><table>"
+            "<tr><td class='title'><span class='titleline'>"
+            "<a href='/item?id=1'>A real story headline worth reading</a>"
+            "</span></td>"
+            "<td class='subtext'><a href='/u'>author</a> "
+            "<a href='/c'>some comments</a></td></tr>"
+            "</table></body></html>"
+        )
+        self.assertIn("real story headline", doc.text())
+
+    def test_navigation_block_still_discarded(self):
+        """Many short links read as navigation, not headlines."""
+        doc = htmltext.extract(
+            "<html><body>"
+            "<div class='nav'><a href='/1'>One</a><a href='/2'>Two</a>"
+            "<a href='/3'>Three</a><a href='/4'>Four</a></div>"
+            "<p>Real article content that is long enough to be extracted.</p>"
+            "</body></html>"
+        )
+        self.assertIn("Real article content", doc.text())
+        self.assertNotIn("Four", doc.text())
+
+
+    def test_marked_body_beats_the_whole_page(self):
+        """A site that marks its article body wins over a length score.
+
+        GitHub's issue page has more navigation text than issue text, so
+        the chrome wins on length unless the marker is respected.
+        """
+        doc = htmltext.extract(
+            "<html><body><div class='application-main'>"
+            + "<nav><a href='/a'>Nav</a></nav>" * 30
+            + "<div data-testid='markdown-body' class='markdown-body'>"
+            "<p>The actual issue body, which is what the reader came for, "
+            "and which the site itself marks as the body of the issue.</p>"
+            "</div></div></body></html>"
+        )
+        self.assertIn("actual issue body", doc.text())
+        self.assertNotIn("Nav", doc.text())
+
+
 class TestUtilityClassNames(unittest.TestCase):
     """Utility-class frameworks must not lose the whole article.
 
@@ -420,6 +468,7 @@ class TestCliBehaviour(unittest.TestCase):
             final_url = "https://example.com/"
             url = "https://example.com/"
             headers = {}
+            is_pdf = False
 
         original = cli.fetchmod.fetch
         cli.fetchmod.fetch = lambda url, **kwargs: FakeResponse()
@@ -499,6 +548,46 @@ class TestCliBehaviour(unittest.TestCase):
         from mote_tools.fetch import _meta_refresh_target
 
         self.assertEqual(_meta_refresh_target("<html><body>hi</body></html>"), "")
+
+    def test_url_with_space_is_encoded_not_crashed(self):
+        from mote_tools.fetch import sanitize_url
+
+        result = sanitize_url("hello world")
+        self.assertNotIn(" ", result)
+        self.assertTrue(result.startswith("https://"))
+
+    def test_url_with_non_ascii_is_encoded(self):
+        from mote_tools.fetch import sanitize_url
+
+        result = sanitize_url("https://example.com/中文")
+        self.assertNotIn("中", result)
+        self.assertTrue(result.startswith("https://example.com/"))
+
+    def test_plain_url_is_untouched_by_sanitizing(self):
+        from mote_tools.fetch import sanitize_url
+
+        self.assertEqual(
+            sanitize_url("https://example.com/a/b?c=d"),
+            "https://example.com/a/b?c=d",
+        )
+
+    def test_pdf_body_is_detected(self):
+        from mote_tools.fetch import Response
+
+        resp = Response(url="x", html="%PDF-1.6\nbinary junk")
+        self.assertTrue(resp.is_pdf)
+
+    def test_pdf_content_type_is_detected(self):
+        from mote_tools.fetch import Response
+
+        resp = Response(url="x", html="something", content_type="application/pdf")
+        self.assertTrue(resp.is_pdf)
+
+    def test_text_body_is_not_pdf(self):
+        from mote_tools.fetch import Response
+
+        resp = Response(url="x", html="Just an ordinary readable article body.")
+        self.assertFalse(resp.is_pdf)
 
 
 class TestFeedDetection(unittest.TestCase):

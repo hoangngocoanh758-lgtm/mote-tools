@@ -78,12 +78,36 @@ def _looks_generic_title(title: str, resp: "fetchmod.Response") -> bool:
     return bool(site) and site == host.split(".")[0]
 
 
+def _connection_error(resp) -> str:
+    """Describe a fetch that never reached the server.
+
+    There is no HTTP status 0; saying "http 0" reads like a broken
+    server response rather than "could not connect".
+    """
+    reason = resp.headers.get("error", "") if getattr(resp, "headers", None) else ""
+    reason = reason.strip()
+    if reason:
+        return f"could not fetch {resp.url}: {reason}"
+    return f"could not fetch {resp.url}"
+
+
 def _cmd_read(args: argparse.Namespace) -> int:
     resp = fetchmod.fetch(args.url, timeout=args.timeout)
     if not resp.ok:
-        print(f"error: http {resp.status} for {resp.url}", file=sys.stderr)
-        if resp.headers.get("error"):
-            print(f"error: {resp.headers['error']}", file=sys.stderr)
+        if resp.status == 0:
+            print(f"error: {_connection_error(resp)}", file=sys.stderr)
+        else:
+            print(f"error: http {resp.status} for {resp.url}", file=sys.stderr)
+        return 1
+
+    # A PDF is not readable text. Printing it fills the terminal with
+    # binary, which looks like a successful read of garbage.
+    if resp.is_pdf:
+        print(
+            "error: this URL returned a PDF, not readable text.\n"
+            "  Extract the text from the PDF separately, then read that.",
+            file=sys.stderr,
+        )
         return 1
 
     # A feed URL read as a page yields XML noise. Detect and handle it.
@@ -196,9 +220,10 @@ def _cmd_test(args: argparse.Namespace) -> int:
     """
     resp = fetchmod.fetch(args.url, timeout=args.timeout)
     if not resp.ok:
-        print(f"error: http {resp.status}", file=sys.stderr)
-        if resp.headers.get("error"):
-            print(f"error: {resp.headers['error']}", file=sys.stderr)
+        if resp.status == 0:
+            print(f"error: {_connection_error(resp)}", file=sys.stderr)
+        else:
+            print(f"error: http {resp.status}", file=sys.stderr)
         return 1
 
     doc = htmltext.extract(resp.html, url=resp.final_url or resp.url)
@@ -326,9 +351,10 @@ def _cmd_save(args: argparse.Namespace) -> int:
     """Fetch a page and keep it: archive it, and optionally draft a memory."""
     resp = fetchmod.fetch(args.url, timeout=args.timeout)
     if not resp.ok:
-        print(f"error: http {resp.status} for {resp.url}", file=sys.stderr)
-        if resp.headers.get("error"):
-            print(f"error: {resp.headers['error']}", file=sys.stderr)
+        if resp.status == 0:
+            print(f"error: {_connection_error(resp)}", file=sys.stderr)
+        else:
+            print(f"error: http {resp.status} for {resp.url}", file=sys.stderr)
         return 1
 
     doc = htmltext.extract(resp.html, url=resp.final_url or resp.url)
