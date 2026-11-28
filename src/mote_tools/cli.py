@@ -8,6 +8,7 @@ from typing import List, Optional
 
 from . import fetch as fetchmod
 from . import htmltext
+from . import recover as recovermod
 
 
 def _cmd_read(args: argparse.Namespace) -> int:
@@ -19,12 +20,15 @@ def _cmd_read(args: argparse.Namespace) -> int:
         return 1
 
     doc = htmltext.extract(resp.html, url=resp.final_url or resp.url)
-    if args.format == "markdown":
-        body = doc.markdown()
-    elif args.format == "text":
-        body = doc.text()
-    else:  # auto: markdown for prose pages
-        body = doc.markdown() if len(doc.text()) > 400 else doc.text()
+    body = doc.markdown() if len(doc.text()) > 400 else doc.text()
+
+    # JS-rendered pages leave little prose in the HTML; look harder.
+    if len(body.strip()) < 200:
+        salvaged = recovermod.recover(resp.html)
+        if len(salvaged) > len(body.strip()):
+            body = salvaged
+            if not doc.title:
+                doc.title = recovermod.extract_jsonld(resp.html)["headline"]
 
     if args.title:
         print(f"# {doc.title}\n")
