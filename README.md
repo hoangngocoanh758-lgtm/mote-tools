@@ -165,6 +165,22 @@ and `import-draft` refuses a draft that still has the placeholder.
 The archive lives in `~/.local/share/mote/reading`, drafts in
 `~/.local/share/mote/drafts` (override with `MOTE_ARCHIVE` / `MOTE_DRAFTS`).
 
+## Checking the extractor across page types
+
+```bash
+scripts/check-pages.sh
+```
+
+Every serious bug found so far had the same shape: one page type's
+extracted character count collapsed to zero while every other page
+stayed fine. A checklist of "the sites I usually read" hides that,
+because they are all article pages.
+
+This checklist spans page types — article, documentation, link index,
+forum thread, client-rendered, wiki, minimal, non-Latin, PDF, RSS — and
+reports the character count for each. A drop to zero anywhere is the
+signal. It exits non-zero if any page type fails.
+
 ## Getting an outside review
 
 A reviewer must test one known state of the code. If the working tree
@@ -194,6 +210,7 @@ src/mote_tools/
   cli.py        read / feed / test / subscribe / briefing / sources / history
                save / drafts / import-draft
 scripts/        review-snapshot.sh (fixed commit for outside reviewers)
+                check-pages.sh (page-type regression checklist)
 tests/          148 unit tests
 ```
 
