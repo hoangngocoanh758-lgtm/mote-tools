@@ -71,7 +71,41 @@ NEGATIVE_HINTS = {
     # Aggregator chrome.
     "pagetop", "yclinks", "votelinks", "comhead", "yclinks", "hnname",
     "reply", "onstory", "navs", "ind", "spacer", "morelink",
+    # Wikipedia furniture: "Jump to content" and the per-section "[edit]".
+    "mw-jump-link", "mw-editsection", "vector-header", "vector-footer",
+    "mw-indicators", "catlinks", "printfooter", "mw-footer",
 }
+
+# Class names for furniture a reader never wants, removed wherever it sits.
+# These are matched against the raw class attribute, not split into tokens:
+# "mw-editsection" is one class name, and splitting on "-" would lose it.
+_STRIP_ANYWHERE = {
+    "mw-jump-link", "mw-editsection", "mw-editsection-bracket",
+    "shortdescription", "hatnote", "ambox", "navbox", "vertical-navbox",
+    "printfooter", "reflist", "refbegin", "catlinks", "plainlist",
+    "vector-header", "vector-footer",
+}
+
+
+def _class_tokens(node: Node) -> List[str]:
+    """Split a class attribute into lowercase tokens."""
+    return [t for t in re.split(r"[^A-Za-z0-9]+", node.attr("class")) if t]
+
+
+def _has_class(node: Node, names) -> bool:
+    """True when a node's class attribute names one of ``names``.
+
+    Matching is done on the raw attribute as well as on split tokens, so
+    a hyphenated name like ``mw-editsection`` is matched correctly.
+    """
+    raw = node.attr("class").lower()
+    if not raw:
+        return False
+    for name in names:
+        if name in raw:
+            return True
+    tokens = {t.lower() for t in _class_tokens(node)}
+    return bool(tokens & set(names))
 
 _HEADING = {"h1": 1, "h2": 2, "h3": 3, "h4": 4, "h5": 5, "h6": 6}
 _BLOCK = {
@@ -393,6 +427,8 @@ def _is_noise(node: Node) -> bool:
     ).lower()
     if not haystack:
         return False
+    if _has_class(node, _STRIP_ANYWHERE):
+        return True
     # Match whole class tokens, so `commtext` is not read as `comment`.
     tokens = set(re.split(r"[^a-z0-9]+", haystack))
     noise_tokens = {
@@ -453,6 +489,15 @@ def _has_positive_descendant(node: Node) -> bool:
     return False
 
 
+def _is_furniture(node: Node) -> bool:
+    """True for chrome that must be deleted outright, never unwrapped.
+
+    Some wrappers hold only links ("[edit]"), so the prose test would
+    wrongly treat them as content and unwrap them.
+    """
+    return _has_class(node, _STRIP_ANYWHERE)
+
+
 def _unwrap(node: Node) -> None:
     """Replace a node with its children, keeping the content but losing the wrapper."""
     parent = node.parent
@@ -479,7 +524,9 @@ def _strip_noise(node: Node) -> None:
             continue
         if not _is_noise(child):
             continue
-        if _has_positive_descendant(child):
+        if _is_furniture(child):
+            to_detach.append(child)
+        elif _has_positive_descendant(child):
             to_unwrap.append(child)
         else:
             to_detach.append(child)
@@ -519,6 +566,19 @@ def _collapse(text: str) -> str:
     text = text.replace("\xa0", " ")
     text = _WS.sub(" ", text)
     text = re.sub(r" *\n *", "\n", text)
+    return text.strip()
+
+
+def _collapse_inline(text: str) -> str:
+    """Collapse whitespace inside inline content without introducing newlines.
+
+    A text node between two inline elements (a middot separator between
+    links, say) must stay on the same line as its neighbours. Collapsing
+    it to a newline splits one visual line into several paragraphs.
+    """
+    text = text.replace("\xa0", " ")
+    text = _WS.sub(" ", text)
+    text = re.sub(r"\s*\n\s*", " ", text)
     return text.strip()
 
 
@@ -567,6 +627,29 @@ def _inline(node: Node) -> str:
     return "".join(parts)
 
 
+def _is_inline_only(node: Node) -> bool:
+    """True when a node holds only text and inline elements.
+
+    Such a node is one visual line. Its children must be rendered together,
+    not one per line.
+    """
+    if node.tag in {"p", "li", "td", "th", "blockquote", "pre", "h1", "h2",
+                    "h3", "h4", "h5", "h6"}:
+        return False
+    has_content = False
+    for child in node.children:
+        if child.tag == "#text":
+            if child.attrs.get("value", "").strip():
+                has_content = True
+            continue
+        if child.tag in _BLOCK:
+            return False
+        if child.tag in DROP_ELEMENTS:
+            continue
+        has_content = True
+    return has_content
+
+
 def to_markdown(node: Node) -> str:
     """Render a subtree as Markdown."""
     out: List[str] = []
@@ -579,7 +662,7 @@ def _render_markdown(node: Node, out: List[str]) -> None:
     for child in node.children:
         tag = child.tag
         if tag == "#text":
-            value = _collapse(html.unescape(child.attrs.get("value", "")))
+            value = _collapse_inline(html.unescape(child.attrs.get("value", "")))
             if value:
                 out.append(value)
             continue
@@ -618,12 +701,19 @@ def _render_markdown(node: Node, out: List[str]) -> None:
             out.append("\n")
         elif tag in {"script", "style"}:
             continue
+        elif _is_inline_only(child):
+            # A container holding only text and inline elements is one visual
+            # line: "date · tag1, tag2". Rendering each child on its own line
+            # splits it into separate paragraphs.
+            inner = _collapse_inline(_inline(child))
+            if inner:
+                out.append(f"\n{inner}\n")
         else:
             # Container: render children, but keep paragraphs inside <div>.
             if child.children:
                 _render_markdown(child, out)
             else:
-                inner = _collapse(_inline(child))
+                inner = _collapse_inline(_inline(child))
                 if inner:
                     out.append(f"\n{inner}\n")
 

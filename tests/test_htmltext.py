@@ -137,6 +137,38 @@ class TestExtraction(unittest.TestCase):
         self.assertIn("Real article content", doc.text())
         self.assertNotIn("Sidebar blurb", doc.text())
 
+    def test_hyphenated_furniture_class_is_removed(self):
+        """'mw-editsection' must match even though splitting on '-' loses it."""
+        doc = htmltext.extract(
+            "<html><body><div class='mw-heading'>"
+            "<h2>Section</h2>"
+            "<span class='mw-editsection'><span>[</span>"
+            "<a href='/edit'>edit</a><span>]</span></span>"
+            "</div><p>Body prose that is long enough to be extracted.</p></body></html>"
+        )
+        self.assertNotIn("edit", doc.markdown().split("Body prose")[0])
+        self.assertIn("Body prose", doc.text())
+
+    def test_jump_link_removed(self):
+        doc = htmltext.extract(
+            "<html><body><a class='mw-jump-link' href='#body'>Jump to content</a>"
+            "<p>Actual article text that matters.</p></body></html>"
+        )
+        self.assertNotIn("Jump to content", doc.text())
+
+    def test_inline_container_stays_on_one_line(self):
+        """'date · tag1, tag2' must not split into separate paragraphs."""
+        doc = htmltext.extract(
+            "<html><body><div class='beat-meta'>"
+            "<a href='/d'>27th Nov</a> &middot; "
+            "<a href='/t1'>tag1</a>, <a href='/t2'>tag2</a>"
+            "</div><p>Following prose that is long enough.</p></body></html>"
+        )
+        markdown = doc.markdown()
+        self.assertIn("[27th Nov](/d) · [tag1](/t1), [tag2](/t2)", markdown)
+        # The middot must not sit alone on its own line.
+        self.assertNotIn("\n·\n", markdown)
+
 
 class TestRendering(unittest.TestCase):
     def test_markdown_links(self):
