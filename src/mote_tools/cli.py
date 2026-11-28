@@ -13,6 +13,17 @@ from . import recover as recovermod
 from . import store as storemod
 
 
+def _looks_like_feed(resp: "fetchmod.Response") -> bool:
+    """True when a response is a feed rather than an HTML page."""
+    content_type = (resp.content_type or "").lower()
+    if "xml" in content_type and "html" not in content_type:
+        return True
+    head = resp.html[:2000].lstrip()
+    if head.startswith("<?xml") or head.startswith("<rss") or head.startswith("<feed"):
+        return True
+    return "<rss" in head.lower() or "<feed" in head.lower()
+
+
 def _cmd_read(args: argparse.Namespace) -> int:
     resp = fetchmod.fetch(args.url, timeout=args.timeout)
     if not resp.ok:
@@ -20,6 +31,26 @@ def _cmd_read(args: argparse.Namespace) -> int:
         if resp.headers.get("error"):
             print(f"error: {resp.headers['error']}", file=sys.stderr)
         return 1
+
+    # A feed URL read as a page yields XML noise. Detect and handle it.
+    if _looks_like_feed(resp):
+        feed = fetchmod.parse_feed(resp.html)
+        if feed.items:
+            print(f"# {feed.title or resp.final_url or resp.url}\n")
+            if feed.description:
+                print(f"{feed.description}\n")
+            for item in feed.items[: args.limit or 20]:
+                stamp = storemod.format_date(storemod.parse_date(item.published))
+                if stamp:
+                    print(f"- **{item.title}** — {stamp}")
+                else:
+                    print(f"- **{item.title}**")
+                if item.link:
+                    print(f"  {item.link}")
+                if args.summary and item.summary:
+                    print(f"  > {item.summary[: args.summary]}")
+                print()
+            return 0
 
     doc = htmltext.extract(resp.html, url=resp.final_url or resp.url)
     body = doc.markdown() if len(doc.text()) > 400 else doc.text()
@@ -181,6 +212,8 @@ def build_parser() -> argparse.ArgumentParser:
     read.add_argument("--format", choices=["auto", "markdown", "text"], default="auto")
     read.add_argument("--title", action="store_true", help="print the title")
     read.add_argument("--url-out", action="store_true", help="print the source URL")
+    read.add_argument("--limit", type=int, default=0, help="max feed items when the URL is a feed")
+    read.add_argument("--summary", type=int, default=0, help="show N chars of summary")
     read.set_defaults(func=_cmd_read)
 
     feed = sub.add_parser("feed", help="read an RSS/Atom feed")

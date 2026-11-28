@@ -220,5 +220,42 @@ class TestFeed(unittest.TestCase):
         self.assertEqual(feed.items[0].summary, "Just plain text")
 
 
+class TestFeedDetection(unittest.TestCase):
+    def test_xml_content_type_is_feed(self):
+        from mote_tools.cli import _looks_like_feed
+        from mote_tools.fetch import Response
+
+        resp = Response(url="https://x", content_type="application/rss+xml; charset=utf-8")
+        self.assertTrue(_looks_like_feed(resp))
+
+    def test_html_content_type_is_not_feed(self):
+        from mote_tools.cli import _looks_like_feed
+        from mote_tools.fetch import Response
+
+        resp = Response(url="https://x", content_type="text/html")
+        self.assertFalse(_looks_like_feed(resp))
+
+    def test_rss_body_is_feed_even_without_content_type(self):
+        from mote_tools.cli import _looks_like_feed
+        from mote_tools.fetch import Response
+
+        resp = Response(url="https://x", html="<?xml version='1.0'?><rss version='2.0'></rss>")
+        self.assertTrue(_looks_like_feed(resp))
+
+    def test_atom_body_is_feed(self):
+        from mote_tools.cli import _looks_like_feed
+        from mote_tools.fetch import Response
+
+        resp = Response(url="https://x", html='<feed xmlns="http://www.w3.org/2005/Atom"></feed>')
+        self.assertTrue(_looks_like_feed(resp))
+
+    def test_html_page_is_not_feed(self):
+        from mote_tools.cli import _looks_like_feed
+        from mote_tools.fetch import Response
+
+        resp = Response(url="https://x", html="<html><body><p>hi</p></body></html>")
+        self.assertFalse(_looks_like_feed(resp))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
