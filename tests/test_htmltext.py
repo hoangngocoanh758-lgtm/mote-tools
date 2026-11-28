@@ -42,6 +42,24 @@ class TestParsing(unittest.TestCase):
         self.assertNotIn("p{}", doc.text())
         self.assertIn("Real content", doc.text())
 
+    def test_void_element_before_content_does_not_eat_the_page(self):
+        """An <input> has no closing tag: treating it as a container
+        discarded everything after it, leaving an empty page."""
+        doc = htmltext.extract(
+            "<html><body>"
+            "<div class='nav'><input type='search' name='q'><button>go</button></div>"
+            "<div class='post_content'><p>The actual article body, after a search box.</p></div>"
+            "</body></html>"
+        )
+        self.assertIn("actual article body", doc.text())
+
+    def test_img_before_content_does_not_eat_the_page(self):
+        doc = htmltext.extract(
+            "<html><body><img src='/logo.png'>"
+            "<p>The article body follows an image.</p></body></html>"
+        )
+        self.assertIn("article body follows", doc.text())
+
     def test_document_order_is_preserved(self):
         """Text must not drift to the end of a sentence."""
         html = (

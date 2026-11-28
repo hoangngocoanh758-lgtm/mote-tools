@@ -68,14 +68,14 @@ class TestRecover(unittest.TestCase):
         {"@type":"Article","headline":"H","articleBody":"<p>JSON-LD body text wins here.</p>"}
         </script></head><body><div></div></body></html>
         """
-        out = recover.recover(html)
+        _, out = recover.recover(html)
         self.assertIn("JSON-LD body text", out)
 
     def test_falls_back_to_embedded(self):
         import json
         payload = json.dumps({"body_html": "<p>Embedded fallback body.</p>"})
         html = f"<html><body><script>{payload}</script></body></html>"
-        out = recover.recover(html)
+        _, out = recover.recover(html)
         self.assertIn("Embedded fallback body", out)
 
     def test_falls_back_to_meta_description(self):
@@ -84,11 +84,11 @@ class TestRecover(unittest.TestCase):
             + "A fairly long meta description that should be used as a summary. " * 3
             + '"></head><body></body></html>'
         )
-        out = recover.recover(html)
+        _, out = recover.recover(html)
         self.assertIn("meta description", out)
 
     def test_nothing_to_recover(self):
-        self.assertEqual(recover.recover("<html><body></body></html>"), "")
+        self.assertEqual(recover.recover("<html><body></body></html>"), ("", ""))
 
     def test_site_boilerplate_is_not_offered_as_content(self):
         """og:description holding the site's 'about' copy is not the article."""
@@ -102,7 +102,7 @@ class TestRecover(unittest.TestCase):
             + '">'
             "</head><body></body></html>"
         )
-        out = recover.recover(html)
+        _, out = recover.recover(html)
         self.assertEqual(out, "", "site boilerplate must not be returned as content")
 
     def test_real_description_is_still_returned(self):
@@ -112,7 +112,7 @@ class TestRecover(unittest.TestCase):
               "and why it matters to the reader. "
             + '"></head><body></body></html>'
         )
-        out = recover.recover(html)
+        _, out = recover.recover(html)
         self.assertIn("genuine article summary", out)
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -25,6 +26,56 @@ def _looks_like_feed(resp: "fetchmod.Response") -> bool:
     if head.startswith("<?xml") or head.startswith("<rss") or head.startswith("<feed"):
         return True
     return "<rss" in head.lower() or "<feed" in head.lower()
+
+
+def _is_site_title(title: str, resp: "fetchmod.Response") -> bool:
+    """True when a page title is really the site's name, not the article.
+
+    A client-rendered page often sets ``<title>`` to the site name.
+    When a recovered source knows the real headline, it is better.
+    """
+    if not title:
+        return False
+    site_name = ""
+    for prop in ("og:site_name", "application-name"):
+        match = re.search(
+            r'<meta[^>]+(?:property|name)=["\']' + re.escape(prop)
+            + r'["\'][^>]*content=["\'](.*?)["\']',
+            resp.html,
+            re.S | re.I,
+        )
+        if match:
+            site_name = match.group(1).strip()
+            break
+    if not site_name:
+        # Fall back to the host name.
+        match = re.match(r"https?://([^/]+)", resp.final_url or resp.url)
+        if match:
+            site_name = match.group(1)
+    if not site_name:
+        return False
+    return site_name.lower() in title.lower()
+
+
+def _looks_generic_title(title: str, resp: "fetchmod.Response") -> bool:
+    """True when a title is the site name or a generic placeholder.
+
+    Some client-rendered pages set ``<title>`` to the site name and
+    carry no meta tags at all, so there is nothing else to compare
+    against. A title equal to the host name is the giveaway.
+    """
+    if not title:
+        return True
+    match = re.match(r"https?://([^/]+)", resp.final_url or resp.url)
+    if not match:
+        return False
+    host = match.group(1).lower()
+    lowered = title.lower()
+    if host in lowered:
+        return True
+    # "Site Name - Tagline" style: compare the first part to the host.
+    site = lowered.split(" - ")[0].split(" | ")[0].split(" \u2014 ")[0].strip()
+    return bool(site) and site == host.split(".")[0]
 
 
 def _cmd_read(args: argparse.Namespace) -> int:
@@ -64,11 +115,16 @@ def _cmd_read(args: argparse.Namespace) -> int:
 
     # JS-rendered pages leave little prose in the HTML; look harder.
     if len(body.strip()) < 200:
-        salvaged = recovermod.recover(resp.html)
+        salvaged_title, salvaged = recovermod.recover(
+            resp.html, url=resp.final_url or resp.url, fetch_fn=fetchmod.fetch
+        )
         if len(salvaged) > len(body.strip()):
             body = salvaged
-            if not doc.title:
-                doc.title = recovermod.extract_jsonld(resp.html)["headline"]
+            # A recovered source knows the real headline. The page's own
+            # title is often just the site name when the body is
+            # rendered client-side, so prefer what the source says.
+            if salvaged_title:
+                doc.title = salvaged_title
 
     if args.title:
         print(f"# {doc.title}\n")
@@ -137,12 +193,17 @@ def _cmd_test(args: argparse.Namespace) -> int:
     body = _render_body(doc, "auto")
     recovered = False
     if len(body.strip()) < 200:
-        salvaged = recovermod.recover(resp.html)
+        salvaged_title, salvaged = recovermod.recover(
+            resp.html, url=resp.final_url or resp.url, fetch_fn=fetchmod.fetch
+        )
         if len(salvaged) > len(body.strip()):
             body = salvaged
             recovered = True
-            if not doc.title:
-                doc.title = recovermod.extract_jsonld(resp.html)["headline"]
+            # A recovered source knows the real headline. The page's own
+            # title is often just the site name when the body is
+            # rendered client-side, so prefer what the source says.
+            if salvaged_title:
+                doc.title = salvaged_title
 
     print(f"url:    {resp.final_url or resp.url}")
     print(f"status: {resp.status}")
@@ -256,7 +317,9 @@ def _cmd_save(args: argparse.Namespace) -> int:
     doc = htmltext.extract(resp.html, url=resp.final_url or resp.url)
     body = _render_body(doc, "auto")
     if len(body.strip()) < 200:
-        salvaged = recovermod.recover(resp.html)
+        _, salvaged = recovermod.recover(
+            resp.html, url=resp.final_url or resp.url, fetch_fn=fetchmod.fetch
+        )
         if len(salvaged) > len(body.strip()):
             body = salvaged
 

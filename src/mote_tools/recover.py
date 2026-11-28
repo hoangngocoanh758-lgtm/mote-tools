@@ -17,9 +17,10 @@ from __future__ import annotations
 import html as html_mod
 import json
 import re
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 from . import htmltext
+from . import siteapi
 
 # Keys that commonly hold the rendered article body.
 _BODY_KEYS = (
@@ -184,11 +185,21 @@ def _looks_like_site_description(html_text: str, candidate: str) -> bool:
     return False
 
 
-def recover(html_text: str) -> str:
+def recover(html_text: str, url: str = "", fetch_fn=None) -> Tuple[str, str]:
     """Best-effort recovery of article text from a JS-rendered page.
 
-    Returns Markdown, or an empty string when nothing could be recovered.
+    Returns ``(title, body_markdown)``. Both are empty when nothing could
+    be recovered. The title is often better in the recovered source than
+    in the page: a client-rendered page's ``<title>`` is often just the
+    site's name.
     """
+    # 0. A JSON endpoint the page's own scripts point at. This is what
+    # serves the body when the page is fully client-rendered.
+    if fetch_fn is not None and url:
+        api_title, api_text = siteapi.try_api_endpoint(html_text, url, fetch_fn)
+        if api_text:
+            return api_title, api_text
+
     # 1. JSON-LD article body.
     jsonld = extract_jsonld(html_text)
     if jsonld["text"].strip():
@@ -197,7 +208,7 @@ def recover(html_text: str) -> str:
         )
         text = doc.markdown().strip()
         if text:
-            return text
+            return jsonld["headline"], text
 
     # 2. Embedded JSON payload holding rendered HTML.
     embedded = extract_embedded_json(html_text)
@@ -205,14 +216,14 @@ def recover(html_text: str) -> str:
         doc = htmltext.extract(f"<html><body>{embedded}</body></html>")
         text = doc.markdown().strip()
         if text:
-            return text
+            return "", text
 
     # 3. Meta description, unless it is really the site's boilerplate.
     for prop in ("og:description", "description", "twitter:description"):
         value = _meta_content(html_text, prop)
         if len(value) > 80 and not _looks_like_site_description(html_text, value):
-            return value
-    return ""
+            return "", value
+    return "", ""
 
 
 __all__ = [

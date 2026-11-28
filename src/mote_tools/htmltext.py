@@ -28,9 +28,12 @@ VOID_ELEMENTS = {
 }
 
 # Content here is never part of an article body.
+# Void elements must NOT be listed here: they have no closing tag, so
+# treating one as a container would discard everything after it. An
+# <input> before the article silently emptied the whole page.
 DROP_ELEMENTS = {
     "script", "style", "noscript", "template", "svg", "canvas", "iframe",
-    "object", "applet", "form", "input", "button", "select", "textarea",
+    "object", "applet", "form", "button", "select", "textarea",
     "label", "nav", "aside", "footer", "header", "dialog", "menu",
 }
 
