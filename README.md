@@ -165,6 +165,25 @@ and `import-draft` refuses a draft that still has the placeholder.
 The archive lives in `~/.local/share/mote/reading`, drafts in
 `~/.local/share/mote/drafts` (override with `MOTE_ARCHIVE` / `MOTE_DRAFTS`).
 
+## Which reading produced thought
+
+```bash
+mote yield              # reflections per source, per item actually read
+mote yield --json
+mote mark-read          # mark everything as read
+mote mark-read --source zhihu
+```
+
+Volume is the wrong measure. A source that yields a hundred items and no
+reflection is worth less than one that yields two items and two
+reflections. `mote yield` reads the memory database and the reader
+database and reports reflections per item seen, per source.
+
+It separates *not read* from *read and not fruitful*: a source nobody
+opened has not been judged yet, and its yield is not zero, it is unknown.
+
+The memory database is owned by the system, so this only ever reads it.
+
 ## Checking the extractor across page types
 
 ```bash
@@ -204,6 +223,7 @@ src/mote_tools/
   fetch.py      HTTP via urllib, plus RSS/Atom parsing
   recover.py    JSON-LD / embedded-JSON / og:description fallbacks
   siteapi.py    JSON endpoint discovery for fully client-rendered pages
+  sources.py    which sources produced thought, not just volume
   store.py      SQLite store of known items; URL and title normalization
   reader.py     multi-source incremental runs and briefing formatting
   notes.py      reading archive, memory drafts, draft import
