@@ -476,6 +476,35 @@ def _cmd_import_draft(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_mark_read(args: argparse.Namespace) -> int:
+    """Mark feed items as read, so 'what have I actually read' is recorded.
+
+    Without this, the reading record and the thinking record never meet:
+    a source looks unjudged forever, and there is no way to tell "read
+    but not worth remembering" from "never opened".
+    """
+    with storemod.Store(args.db) as store:
+        rows = store.list_sources()
+        urls = [row["url"] for row in rows]
+        if args.source:
+            urls = [u for u in urls if args.source in u]
+        if not urls:
+            print("No matching sources.", file=sys.stderr)
+            return 1
+
+        marked = 0
+        for url in urls:
+            count = store.mark_all_seen(url)
+            marked += count
+            if not args.quiet:
+                print(f"- {url}: {count} item(s) marked read")
+        if args.quiet:
+            print(f"{marked} item(s) marked read")
+        else:
+            print(f"\n{marked} item(s) marked read.")
+    return 0
+
+
 def _cmd_yield(args: argparse.Namespace) -> int:
     """Show which sources actually produced thought, not just volume."""
     from . import sources as sourcesmod
@@ -589,6 +618,13 @@ def build_parser() -> argparse.ArgumentParser:
     yield_cmd.add_argument("--reader-db", default=None, help="path to the reader database")
     yield_cmd.add_argument("--json", action="store_true", help="output JSON")
     yield_cmd.set_defaults(func=_cmd_yield)
+
+    mark = sub.add_parser(
+        "mark-read", help="mark feed items as read (records what was actually read)"
+    )
+    mark.add_argument("--source", default="", help="only this feed URL substring")
+    mark.add_argument("--quiet", action="store_true")
+    mark.set_defaults(func=_cmd_mark_read)
 
     return parser
 

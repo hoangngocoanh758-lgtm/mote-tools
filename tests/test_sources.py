@@ -32,6 +32,7 @@ def make_memory_db(path, entries):
 
 
 def make_reader_db(path, sources_and_counts):
+    """Build a reader database. Each entry is (url, count, seen)."""
     db = sqlite3.connect(str(path))
     db.execute(
         """CREATE TABLE items (
@@ -40,13 +41,16 @@ def make_reader_db(path, sources_and_counts):
                published REAL, published_raw TEXT, source_id INTEGER,
                source_url TEXT, first_seen REAL, seen_at REAL)"""
     )
-    for url, count in sources_and_counts:
+    for url, count, seen in sources_and_counts:
         for i in range(count):
             db.execute(
                 "INSERT INTO items (url_key, title_key, title, link, summary,"
-                " published, published_raw, source_id, source_url, first_seen)"
-                " VALUES (?, '', ?, '', '', NULL, '', NULL, ?, ?)",
-                (f"key{url}{i}", f"title {url} {i}", url, 0.0),
+                " published, published_raw, source_id, source_url, first_seen, seen_at)"
+                " VALUES (?, '', ?, '', '', NULL, '', NULL, ?, ?, ?)",
+                (
+                    f"key{url}{i}", f"title {url} {i}", url, 0.0,
+                    1.0 if i < seen else None,
+                ),
             )
     db.commit()
     db.close()
@@ -74,11 +78,20 @@ class TestBuildReport(unittest.TestCase):
             ("reflection", "一", "daily.zhihu.com"),
             ("reflection", "二", "daily.zhihu.com"),
         ])
-        make_reader_db(self.reader, [("https://rsshub.rssforever.com/zhihu/daily", 10)])
+        make_reader_db(self.reader, [("https://rsshub.rssforever.com/zhihu/daily", 10, 4)])
         report = sources.build_report(str(self.memory), str(self.reader))
         stat = report.by_source["知乎日报"]
         self.assertEqual(stat.items_read, 10)
-        self.assertAlmostEqual(stat.yield_rate, 0.2)
+        self.assertEqual(stat.items_seen, 4)
+        # Two reflections from four items actually read.
+        self.assertAlmostEqual(stat.yield_rate, 0.5)
+
+    def test_unread_items_do_not_lower_the_yield(self):
+        """A source nobody read has not been judged yet."""
+        make_memory_db(self.memory, [("reflection", "一", "daily.zhihu.com")])
+        make_reader_db(self.reader, [("https://rsshub.rssforever.com/zhihu/daily", 10, 1)])
+        report = sources.build_report(str(self.memory), str(self.reader))
+        self.assertEqual(report.by_source["知乎日报"].yield_rate, 1.0)
 
     def test_source_without_items_has_zero_yield(self):
         make_memory_db(self.memory, [("reflection", "一", "aeon.co")])

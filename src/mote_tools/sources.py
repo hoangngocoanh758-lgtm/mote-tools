@@ -56,6 +56,7 @@ class SourceStat:
     knowledge: int = 0
     other: int = 0
     items_read: int = 0
+    items_seen: int = 0
 
     @property
     def total(self) -> int:
@@ -63,20 +64,21 @@ class SourceStat:
 
     @property
     def yield_rate(self) -> float:
-        """Reflections per item read.
+        """Reflections per item actually read.
 
         A source that yields many items and no reflections is worth
         little; this is the number that says so.
         """
-        if not self.items_read:
+        if not self.items_seen:
             return 0.0
-        return self.reflections / self.items_read
+        return self.reflections / self.items_seen
 
 
 @dataclass
 class Report:
     by_source: Dict[str, SourceStat] = field(default_factory=dict)
     total_items_read: int = 0
+    total_items_seen: int = 0
     total_reflections: int = 0
     total_memories: int = 0
     unattributed_reflections: List[str] = field(default_factory=list)
@@ -106,8 +108,13 @@ def _classify(text: str) -> List[str]:
     return found
 
 
-def _read_item_counts(reader_db: Optional[str]) -> Dict[str, int]:
-    """How many items each feed source has delivered."""
+def _read_item_counts(reader_db: Optional[str]) -> Dict[str, Tuple[int, int]]:
+    """How many items each feed source has delivered, and how many were read.
+
+    Delivered is not the same as read. A source with 20 items delivered
+    and 0 read has not been judged yet; a source with 20 items read and
+    0 reflections has.
+    """
     if reader_db is None:
         return {}
     path = Path(reader_db)
@@ -117,18 +124,24 @@ def _read_item_counts(reader_db: Optional[str]) -> Dict[str, int]:
         db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
         db.row_factory = sqlite3.Row
         rows = db.execute(
-            "SELECT source_url, COUNT(*) AS n FROM items GROUP BY source_url"
+            "SELECT source_url, COUNT(*) AS n,"
+            " SUM(CASE WHEN seen_at IS NOT NULL THEN 1 ELSE 0 END) AS seen"
+            " FROM items GROUP BY source_url"
         ).fetchall()
         db.close()
     except sqlite3.Error:
         return {}
 
-    counts: Dict[str, int] = {}
+    counts: Dict[str, Tuple[int, int]] = {}
     for row in rows:
         url = row["source_url"]
         for name, pattern in SOURCE_PATTERNS:
             if re.search(pattern, url, re.I):
-                counts[name] = counts.get(name, 0) + row["n"]
+                previous = counts.get(name, (0, 0))
+                counts[name] = (
+                    previous[0] + (row["n"] or 0),
+                    previous[1] + (row["seen"] or 0),
+                )
     return counts
 
 
@@ -180,10 +193,12 @@ def build_report(
             else:
                 stat.other += 1
 
-    for name, count in item_counts.items():
+    for name, (count, seen) in item_counts.items():
         stat = report.by_source.setdefault(name, SourceStat(name=name))
         stat.items_read = count
+        stat.items_seen = seen
         report.total_items_read += count
+        report.total_items_seen += seen
 
     return report
 
@@ -191,26 +206,27 @@ def build_report(
 def format_report(report: Report) -> str:
     """Render the report as a table."""
     lines: List[str] = []
-    lines.append("Source                  read  refl  epis  know   yield")
-    lines.append("-" * 62)
+    lines.append("Source                  seen  read  refl  epis  know   yield")
+    lines.append("-" * 66)
 
     for stat in report.sorted_sources():
         if stat.total == 0 and not stat.items_read:
             continue
         rate = f"{stat.yield_rate * 100:5.2f}%"
         lines.append(
-            f"{stat.name:22} {stat.items_read:5} {stat.reflections:5} "
-            f"{stat.episodes:5} {stat.knowledge:5} {rate}"
+            f"{stat.name:22} {stat.items_seen:5} {stat.items_read:5} "
+            f"{stat.reflections:5} {stat.episodes:5} {stat.knowledge:5} {rate}"
         )
 
-    lines.append("-" * 62)
+    lines.append("-" * 66)
     lines.append(
-        f"{'total':22} {report.total_items_read:5} {report.total_reflections:5}"
+        f"{'total':22} {report.total_items_seen:5} {report.total_items_read:5} "
+        f"{report.total_reflections:5}"
     )
     lines.append("")
     lines.append(
-        f"{report.total_memories} memories total. "
-        "'yield' is reflections per item read."
+        f"{report.total_memories} memories total. 'seen' is items marked read; "
+        "'yield' is reflections per item seen."
     )
     if report.unattributed_reflections:
         lines.append("")
@@ -229,11 +245,13 @@ def report_as_json(report: Report) -> str:
             "total_memories": report.total_memories,
             "total_reflections": report.total_reflections,
             "total_items_read": report.total_items_read,
+            "total_items_seen": report.total_items_seen,
             "unattributed_reflections": report.unattributed_reflections,
             "sources": [
                 {
                     "name": stat.name,
                     "items_read": stat.items_read,
+                    "items_seen": stat.items_seen,
                     "reflections": stat.reflections,
                     "episodes": stat.episodes,
                     "knowledge": stat.knowledge,
