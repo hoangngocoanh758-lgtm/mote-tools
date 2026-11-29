@@ -535,6 +535,7 @@ def _cmd_measure(args: argparse.Namespace) -> int:
 
 def _cmd_yield(args: argparse.Namespace) -> int:
     """Show which sources actually produced thought, not just volume."""
+    from . import shapes as shapesmod
     from . import sources as sourcesmod
 
     memory_db = args.memory_db or None
@@ -559,6 +560,13 @@ def _cmd_yield(args: argparse.Namespace) -> int:
         print(sourcesmod.report_as_json(report))
     else:
         print(sourcesmod.format_report(report))
+        if args.shapes:
+            print()
+            shape_report = shapesmod.build_report(
+                memory_db or sourcesmod.default_db_path(),
+                include_suggestions=True,
+            )
+            print(shapesmod.format_report(shape_report))
     return 0
 
 
@@ -645,6 +653,10 @@ def build_parser() -> argparse.ArgumentParser:
     yield_cmd.add_argument("--memory-db", default=None, help="path to the memory database")
     yield_cmd.add_argument("--reader-db", default=None, help="path to the reader database")
     yield_cmd.add_argument("--json", action="store_true", help="output JSON")
+    yield_cmd.add_argument(
+        "--shapes", action="store_true",
+        help="also report the mix of content shapes behind the reflections",
+    )
     yield_cmd.set_defaults(func=_cmd_yield)
 
     mark = sub.add_parser(

@@ -198,6 +198,27 @@ The report covers:
 
 Both databases are opened read-only.
 
+### Content shapes
+
+```bash
+mote yield --shapes
+```
+
+`yield` counts reflections per source, which is a lower bound: a source
+whose value is a *method* may shape behaviour for several rounds before
+it shows up as a reflection. The source-level number cannot see that.
+
+So each memory entry also carries the shape of the reading behind it:
+`shape:question`, `shape:argument`, `shape:detail` or `shape:method`.
+
+**The shape is recorded, not inferred.** An earlier version guessed it
+from signal words in the title and body — wrong for the same reason the
+rhetoric counts were wrong: three marker sets gave three different
+answers, so the classifier was measuring its own thresholds. The shape
+is written when the entry is written, when the writer knows which shape
+produced it. Entries without the tag are reported as unlabelled and
+never guessed.
+
 ## Keeping the reasoning, not just the conclusion
 
 ```bash
@@ -293,6 +314,7 @@ src/mote_tools/
   sources.py    which sources produced thought, not just volume
   measure.py    measurements that state their own method
   reasoning.py  reasoning records: the path to a conclusion, not just it
+  shapes.py     content-shape tags behind each memory entry
   store.py      SQLite store of known items; URL and title normalization
   reader.py     multi-source incremental runs and briefing formatting
   notes.py      reading archive, memory drafts, draft import
@@ -300,7 +322,7 @@ src/mote_tools/
                save / drafts / import-draft
 scripts/        review-snapshot.sh (fixed commit for outside reviewers)
                 check-pages.sh (page-type regression checklist)
-tests/          194 unit tests
+tests/          206 unit tests
 ```
 
 ## Tests
@@ -309,7 +331,7 @@ tests/          194 unit tests
 python3 -m unittest discover -s tests -v
 ```
 
-194 tests cover parsing of malformed markup, document order, title handling,
+206 tests cover parsing of malformed markup, document order, title handling,
 noise stripping, Markdown rendering, RSS/Atom parsing, feed detection, URL
 and title normalization, date parsing, the persistent store,
 multi-source incremental runs, the reading archive and draft workflow, and
