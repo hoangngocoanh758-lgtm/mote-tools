@@ -373,6 +373,11 @@ _STRONG_CONTENT_CLASSES = {
     "article-content", "story-body", "comment-body", "issue-body",
 }
 
+# Elements that mean "the content" by their semantics, not by their
+# class name. A page that uses <main> is telling us where the article
+# is; the navigation around it is chrome no matter how long it is.
+_SEMANTIC_CONTENT_TAGS = {"main", "article"}
+
 
 def _is_heading_like(node: Node) -> bool:
     """True for short blocks whose text is almost entirely a link.
@@ -537,10 +542,20 @@ def _find_marked_body(root: Node) -> Optional[Node]:
     length-based score picks the chrome. The site marks the real body
     ("markdown-body"), and that marker is a stronger signal than any
     score computed from text length.
+
+    A semantic element counts too: a page that puts its article in
+    <main> is telling us where the content is.
     """
     for node in root.walk():
         classes = {c.lower() for c in _class_tokens(node)}
         if not (classes & _STRONG_CONTENT_CLASSES):
+            continue
+        if len(node.text_content().strip()) < 120:
+            continue
+        return node
+
+    for node in root.walk():
+        if node.tag not in _SEMANTIC_CONTENT_TAGS:
             continue
         if len(node.text_content().strip()) < 120:
             continue

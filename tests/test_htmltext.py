@@ -235,6 +235,23 @@ class TestExtraction(unittest.TestCase):
         self.assertIn("actual issue body", doc.text())
         self.assertNotIn("Nav", doc.text())
 
+    def test_semantic_main_beats_surrounding_chrome(self):
+        """A page that puts the article in <main> is saying where it is.
+
+        LWN's article body sits in <main> while the surrounding
+        navigation is nearly as long; without this the reader gets a
+        menu instead of the article.
+        """
+        doc = htmltext.extract(
+            "<html><body><div class='middlecolumn'>"
+            + "<a href='/a'>Log in</a> <a href='/b'>Subscribe</a> " * 40
+            + "<main><p>The Internet Society has announced that the award "
+            "has been given, for many efforts to improve the Internet.</p>"
+            "</main></div></body></html>"
+        )
+        self.assertIn("Internet Society", doc.text())
+        self.assertNotIn("Subscribe", doc.text())
+
 
 class TestUtilityClassNames(unittest.TestCase):
     """Utility-class frameworks must not lose the whole article.
