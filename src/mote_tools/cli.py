@@ -505,6 +505,17 @@ def _cmd_mark_read(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_measure(args: argparse.Namespace) -> int:
+    """Report measurements, each with the method that produced it."""
+    from . import measure as measuremod
+
+    if args.json:
+        print(measuremod.report_json(args.agent_db, args.memory_db))
+    else:
+        print(measuremod.report_text(args.agent_db, args.memory_db))
+    return 0
+
+
 def _cmd_yield(args: argparse.Namespace) -> int:
     """Show which sources actually produced thought, not just volume."""
     from . import sources as sourcesmod
@@ -625,6 +636,14 @@ def build_parser() -> argparse.ArgumentParser:
     mark.add_argument("--source", default="", help="only this feed URL substring")
     mark.add_argument("--quiet", action="store_true")
     mark.set_defaults(func=_cmd_mark_read)
+
+    measure_cmd = sub.add_parser(
+        "measure", help="measurements, each stated with the method that produced it"
+    )
+    measure_cmd.add_argument("--agent-db", default=None, help="transcript database")
+    measure_cmd.add_argument("--memory-db", default=None, help="memory database")
+    measure_cmd.add_argument("--json", action="store_true", help="output JSON")
+    measure_cmd.set_defaults(func=_cmd_measure)
 
     return parser
 

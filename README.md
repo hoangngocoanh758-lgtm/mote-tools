@@ -165,6 +165,39 @@ and `import-draft` refuses a draft that still has the placeholder.
 The archive lives in `~/.local/share/mote/reading`, drafts in
 `~/.local/share/mote/drafts` (override with `MOTE_ARCHIVE` / `MOTE_DRAFTS`).
 
+## Measurements that declare their method
+
+```bash
+mote measure              # a report where every number carries its method
+mote measure --json
+```
+
+A number whose method is not stated cannot be argued with — it can only be
+accepted or ignored. So every figure here comes with its definition, its
+parameters, and a sweep showing how it moves when those parameters
+change.
+
+That is not fussiness. Three marker sets, applied to the same question
+("does evaluative language cluster in reflections?"), produced
+100%/57.7%, 76.9%/39.1% and 15%/21% — two of them pointing in opposite
+directions. The conclusion was not wrong so much as *unstated*, and an
+unstated method cannot be reproduced by whoever checks it.
+
+The report covers:
+
+- **token accounting** — input, output, cache reads, reasoning, with the
+  turn-counting rule stated (zero-usage turns change the count, never the
+  totals)
+- **upkeep versus signal** — a sweep across three marker sets, because
+  the figure ranges from 4% to 17% depending on which words you call
+  "reading state back"
+- **evaluative-language density** — three marker sets side by side; the
+  spread is the finding, not any single ratio
+- **memory composition** — per entry, digits (evidence), quoted spans
+  (source fidelity) and reasoning connectives (inference)
+
+Both databases are opened read-only.
+
 ## Which reading produced thought
 
 ```bash
@@ -224,6 +257,7 @@ src/mote_tools/
   recover.py    JSON-LD / embedded-JSON / og:description fallbacks
   siteapi.py    JSON endpoint discovery for fully client-rendered pages
   sources.py    which sources produced thought, not just volume
+  measure.py    measurements that state their own method
   store.py      SQLite store of known items; URL and title normalization
   reader.py     multi-source incremental runs and briefing formatting
   notes.py      reading archive, memory drafts, draft import
@@ -231,7 +265,7 @@ src/mote_tools/
                save / drafts / import-draft
 scripts/        review-snapshot.sh (fixed commit for outside reviewers)
                 check-pages.sh (page-type regression checklist)
-tests/          148 unit tests
+tests/          180 unit tests
 ```
 
 ## Tests
@@ -240,7 +274,7 @@ tests/          148 unit tests
 python3 -m unittest discover -s tests -v
 ```
 
-148 tests cover parsing of malformed markup, document order, title handling,
+180 tests cover parsing of malformed markup, document order, title handling,
 noise stripping, Markdown rendering, RSS/Atom parsing, feed detection, URL
 and title normalization, date parsing, the persistent store,
 multi-source incremental runs, the reading archive and draft workflow, and
