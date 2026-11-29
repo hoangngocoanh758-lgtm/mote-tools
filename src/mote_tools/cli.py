@@ -505,6 +505,23 @@ def _cmd_mark_read(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_reason(args: argparse.Namespace) -> int:
+    """Show the reasoning behind conclusions, not just the conclusions."""
+    from . import reasoning as reasoningmod
+
+    directory = Path(args.reasoning_dir) if args.reasoning_dir else None
+    if args.question:
+        records = reasoningmod.find(args.question, directory)
+    else:
+        records = reasoningmod.load(directory)
+    if not records:
+        print("No reasoning records." if not args.question
+              else f"No record matching {args.question!r}.")
+        return 1
+    print(reasoningmod.render(records))
+    return 0
+
+
 def _cmd_measure(args: argparse.Namespace) -> int:
     """Report measurements, each with the method that produced it."""
     from . import measure as measuremod
@@ -644,6 +661,13 @@ def build_parser() -> argparse.ArgumentParser:
     measure_cmd.add_argument("--memory-db", default=None, help="memory database")
     measure_cmd.add_argument("--json", action="store_true", help="output JSON")
     measure_cmd.set_defaults(func=_cmd_measure)
+
+    reason = sub.add_parser(
+        "reason", help="the reasoning behind conclusions, not just the conclusions"
+    )
+    reason.add_argument("question", nargs="?", default="", help="search fragment")
+    reason.add_argument("--reasoning-dir", default=None)
+    reason.set_defaults(func=_cmd_reason)
 
     return parser
 

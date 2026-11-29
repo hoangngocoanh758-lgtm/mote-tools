@@ -198,6 +198,40 @@ The report covers:
 
 Both databases are opened read-only.
 
+## Keeping the reasoning, not just the conclusion
+
+```bash
+mote reason                  # every reasoning record
+mote reason "token"          # search by question or result
+```
+
+A memory entry that records only what was concluded cannot be
+re-examined later: it says *what* is true but not *why it was believed*,
+so a future reader cannot tell a considered judgement from a lucky
+guess.
+
+This happened here. One measurement entry recorded "cache read is 466x
+output" — but the figure only emerged after two false starts, and an
+anomaly ("input tokens per turn shrink") that looked like a query bug
+until it was explained. Both dead ends were gone from the memory; an
+outside reviewer found them by reading the raw transcript, which is not
+where anything should have to be looked up.
+
+A reasoning record keeps:
+
+- **question** — what was being answered
+- **method** — how, precisely enough to repeat
+- **path** — what was tried, what looked wrong, what changed
+- **result** — what came out
+- **confidence** — how much the answer can carry, per claim
+
+The `path` is the part a later reader needs: the failed attempts are
+why the method ended up as it did, and without them a future session
+is likely to repeat the same dead end.
+
+Records live in `~/.local/share/mote/reasoning/reasoning.jsonl`
+(override with `MOTE_REASONING`).
+
 ## Which reading produced thought
 
 ```bash
@@ -258,6 +292,7 @@ src/mote_tools/
   siteapi.py    JSON endpoint discovery for fully client-rendered pages
   sources.py    which sources produced thought, not just volume
   measure.py    measurements that state their own method
+  reasoning.py  reasoning records: the path to a conclusion, not just it
   store.py      SQLite store of known items; URL and title normalization
   reader.py     multi-source incremental runs and briefing formatting
   notes.py      reading archive, memory drafts, draft import
@@ -265,7 +300,7 @@ src/mote_tools/
                save / drafts / import-draft
 scripts/        review-snapshot.sh (fixed commit for outside reviewers)
                 check-pages.sh (page-type regression checklist)
-tests/          180 unit tests
+tests/          194 unit tests
 ```
 
 ## Tests
@@ -274,7 +309,7 @@ tests/          180 unit tests
 python3 -m unittest discover -s tests -v
 ```
 
-180 tests cover parsing of malformed markup, document order, title handling,
+194 tests cover parsing of malformed markup, document order, title handling,
 noise stripping, Markdown rendering, RSS/Atom parsing, feed detection, URL
 and title normalization, date parsing, the persistent store,
 multi-source incremental runs, the reading archive and draft workflow, and
