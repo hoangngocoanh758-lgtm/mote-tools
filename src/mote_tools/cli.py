@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -475,6 +476,35 @@ def _cmd_import_draft(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_yield(args: argparse.Namespace) -> int:
+    """Show which sources actually produced thought, not just volume."""
+    from . import sources as sourcesmod
+
+    memory_db = args.memory_db or None
+    reader_db = args.reader_db
+    if reader_db is None:
+        default_reader = Path(
+            os.environ.get("MOTE_DB")
+            or os.path.join(
+                os.environ.get("XDG_DATA_HOME")
+                or os.path.join(os.path.expanduser("~"), ".local", "share"),
+                "mote",
+                "reader.db",
+            )
+        )
+        reader_db = str(default_reader)
+
+    report = sourcesmod.build_report(memory_db=memory_db, reader_db=reader_db)
+    if not report.total_memories:
+        print("No memories found.")
+        return 1
+    if args.json:
+        print(sourcesmod.report_as_json(report))
+    else:
+        print(sourcesmod.format_report(report))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="mote", description="Mote's reading tools")
     parser.add_argument("--timeout", type=int, default=30, help="network timeout in seconds")
@@ -551,6 +581,14 @@ def build_parser() -> argparse.ArgumentParser:
     importer.add_argument("--source", default="", help="memory source label")
     importer.add_argument("--keep", action="store_true", help="keep the draft file")
     importer.set_defaults(func=_cmd_import_draft)
+
+    yield_cmd = sub.add_parser(
+        "yield", help="which sources produced thought, not just volume"
+    )
+    yield_cmd.add_argument("--memory-db", default=None, help="path to the memory database")
+    yield_cmd.add_argument("--reader-db", default=None, help="path to the reader database")
+    yield_cmd.add_argument("--json", action="store_true", help="output JSON")
+    yield_cmd.set_defaults(func=_cmd_yield)
 
     return parser
 
